@@ -12,7 +12,7 @@ const { validateLayout } = require('./game');
 
 const POINTS = { win: 3, draw: 1, loss: 0 };
 const MAX_LAYOUTS = 5;
-const MAX_LAYOUT_NAME = 40;
+const MAX_LAYOUT_NAME = 24;
 
 const newId = () => crypto.randomBytes(6).toString('hex');
 const toDate = (v) => (v == null ? null : v instanceof Date ? v : new Date(v));

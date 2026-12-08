@@ -128,6 +128,15 @@ async function exercise(store) {
   assert.equal((await store.deleteLayout(alex.id, ids[0])).ok, true);
   assert.equal((await store.listLayouts(alex.id)).length, 4);
 
+  // layout names: 1-24 characters
+  const n24 = 'x'.repeat(24);
+  assert.equal((await store.saveLayout(alex.id, { name: 'y'.repeat(25), cells: layout(0), replaceId: ids[1] })).ok, false);
+  assert.equal((await store.renameLayout(alex.id, ids[1], 'z'.repeat(25))).ok, false);
+  assert.equal((await store.renameLayout(alex.id, ids[1], n24)).ok, true);
+  assert.equal((await store.saveLayout(alex.id, { name: 'w'.repeat(24), cells: layout(0), replaceId: ids[2] })).ok, true);
+  assert.equal((await store.renameLayout(alex.id, ids[1], '   ')).ok, false);
+  assert.equal((await store.renameLayout(alex.id, ids[1], 'Fresh')).ok, true);
+
   // release guests
   const cutoff = new Date(now.getTime() - 30 * DAY);
   const created = new Date(now.getTime() - 31 * DAY);
@@ -139,13 +148,30 @@ async function exercise(store) {
   assert.equal(await store.releaseGuests(cutoff, new Set([g2.id])), 1);
   assert.equal(await store.getUser(g1.id), null);
   assert.equal(await store.getSession('g1s'), null);
+  assert.deepEqual(await store.listLayouts(g1.id), []);
   assert.ok(await store.getUser(g2.id));
   assert.ok(await store.getUser(acct.id));
-  assert.ok(await store.createUser({ username: 'gone', passwordHash: null }));
+  const again = await store.createUser({ username: 'gone', passwordHash: null });
+  assert.ok(again);
+
+  // a guest with a game, a layout and a live session is released with all of it
+  const g3 = await store.createUser({ username: 'Played', passwordHash: null });
+  assert.equal(await store.record({ blue: g3.id, red: acct.id, winner: 'blue' }), true);
+  assert.equal((await store.saveLayout(g3.id, { name: 'mine', cells: layout(3) })).ok, true);
+  await store.createSession('g3s', g3.id, new Date(now.getTime() + HOUR));
+  assert.ok((await store.top(10)).some((r) => r.username === 'Played'));
+  assert.equal(await store.releaseGuests(new Date(now.getTime() + DAY), new Set([g2.id, again.id])), 1);
+  assert.equal(await store.getUser(g3.id), null);
+  assert.equal(await store.getSession('g3s'), null);
+  assert.deepEqual(await store.listLayouts(g3.id), []);
+  assert.ok(!(await store.top(10)).some((r) => r.username === 'Played'));
+  assert.ok(await store.getUser(g2.id));
 
   // deleteUser cascades
+  await store.createSession('alexs', alex.id, new Date(now.getTime() + HOUR));
   await store.deleteUser(alex.id);
   assert.equal(await store.getUser(alex.id), null);
+  assert.equal(await store.getSession('alexs'), null);
   assert.deepEqual(await store.listLayouts(alex.id), []);
   assert.ok(!(await store.top(10)).some((r) => r.username === 'Alex'));
   await store.close();
