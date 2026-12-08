@@ -1,0 +1,66 @@
+# Visual & audio design plan
+
+## What was wrong (study of v0.2)
+| Problem | Effect on players |
+|---|---|
+| Generic look: purple SaaS buttons and an Inter-style UI | Nothing says "military strategy". It feels like a settings page. |
+| Rank labels truncated ("★ GENER", "T. COLON") | Players can't read their own army at a glance. |
+| Enemy pieces are loud red "?" blocks | The unknown enemy is the most visible thing on screen and drowns out your own pieces. |
+| The board blends into the page, coordinates are faint, and there's no front line | It's hard to read territory, distance and the setup zones. |
+| Whose turn it is shows only in a small chip | Players miss their turn. |
+| The log numbers newest-first as "1." with no colour | Hard to follow what just happened. |
+| No motion and no sound | Pieces teleport. A challenge, the game's big moment, is just a line of text. |
+
+## Direction: "Night command table"
+A dark field table under a lamp, with brass fittings and two armies of tiles.
+
+- **Palette.** Ink background `#0a0e13` with faint topographic contour lines. Gunmetal panels `#121a23`.
+  Neutral UI accent is **brass** `#d4a64a`, used for chrome, selection and the last move. Team colours,
+  **blue** `#3d8bfd` and **red** `#f0524f`, are used *only* for team things: tiles, names and the turn glow.
+- **Type.** *Saira Stencil One* for the logo and big announcements. *Saira Condensed* (uppercase, tracked) for
+  labels and buttons. System sans for reading text such as the log, chat and rules.
+- **Board.** It sits in a framed table with brass corner brackets. Coordinates go on the frame, outside the
+  squares. Home zones get a faint team tint. A dashed brass **front line** runs across the middle. The frame
+  glows in your colour when it's your turn.
+- **Tiles.**
+  - *Your pieces* are the existing insignia cards in a team-coloured bevelled frame, with a short rank badge
+    (`5★`, `COL`, `SGT`, `PVT`, `SPY`, `FLAG`) instead of truncated text.
+  - *Enemy pieces* are the backs of tiles: a team-coloured gradient with an embossed star emblem and a sheen.
+    They are quieter than your own tiles.
+- **Feedback.** A selected tile lifts and gets a brass ring. Empty targets show a dot. Attack targets show
+  pulsing red crosshair corners. The last move shows a faint "from" mark and a brass glow on the "to" square.
+- **HUD.** A matchup bar (`Carol ● 0 – 1 ● Dave`) whose underline slides to the player whose turn it is.
+  A status strip with an icon. Tactical side cards with small caps headers. Casualties show 21 pips for the
+  enemy and greyed tiles for your own losses. The log puts the newest entry first and colour-codes it:
+  you, enemy, challenge, result.
+
+## Motion (all off when the OS asks for reduced motion)
+| Moment | Effect |
+|---|---|
+| Any move | The tile slides from square to square (FLIP animation, 240 ms) |
+| Challenge | The attacker slides in, both tiles jolt, a flash and sparks appear on the square, the loser shatters into dust, and floating text says *Won*, *Lost* or *Both fell* from your side |
+| Setup placement / Random setup | Tiles drop in with a slight bounce, staggered like a cascade |
+| Battle begins | "BATTLE BEGINS" stencil title sweeps across, then the enemy tiles drop in |
+| Your turn | The board frame pulses in your colour and the matchup underline slides over |
+| Enemy piece on your back row | Your back row pulses red |
+| Game over | Enemy tiles flip to reveal their ranks. *VICTORY* comes with confetti in your colour, *DEFEAT* with a dimmed board, and *DRAW* stays neutral |
+
+## Sound (synthesised with Web Audio: no audio files, nothing to license)
+| Event | Sound |
+|---|---|
+| Select a piece | Short tick |
+| Place in setup / move | Wooden "thock" (a scrape and then a knock for moves) |
+| Challenge | Metal clash with a low boom, then a rising two-note (won), a low thud (lost) or a double clash (tie) |
+| Your turn | Soft bell |
+| Battle begins | Drum roll and a horn chord |
+| Victory / defeat / draw | Fanfare / descending minor phrase / neutral two-tone |
+| Chat, draw offer, flag threat, error | Pop, alert ding, alert ding, low buzz |
+
+There's a mute toggle in the header, and the setting is remembered. Audio starts on the first click, as browsers require.
+
+## Code
+- `public/sound.js`: a small synth with `Sound.play(name)` and mute handling.
+- `public/fx.js`: FLIP move animation, ghost tiles for eliminated pieces, a particle canvas (sparks, dust,
+  confetti), floating text and the title overlays.
+- `client.js` takes a snapshot of the board before each update and works out what happened (move, challenge,
+  phase change, turn change), then calls FX and Sound. It needs no server changes.

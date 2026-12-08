@@ -12,6 +12,9 @@ player can't see. Move, challenge, bluff, and capture the enemy Flag.
 If you refresh or lose connection, open the same link again and you get your seat back. After a game, click **Rematch**:
 the score carries over and the first move alternates.
 
+The game has sound effects. Use the speaker button in the top-right corner to mute them; the setting is remembered.
+The visual and audio design is described in [docs/DESIGN.md](docs/DESIGN.md).
+
 ## Rules
 
 **Board:** 9 columns × 8 rows. Each player sets up on their own first 3 rows (27 squares, 6 stay empty).
@@ -75,5 +78,5 @@ up to a minute to load, and any unfinished games are lost when it sleeps or rede
 |---|---|
 | `game.js` | The rules engine: setup, moves, challenges, win and draw rules. It has no networking. |
 | `server.js` | Express and Socket.io: rooms, seats, rejoining, and building each player's view (with enemy ranks hidden). |
-| `public/` | The browser client: lobby, board, setup tray, log and chat. |
+| `public/` | The browser client: lobby, board, setup tray, log and chat. `fx.js` does the animations and particles; `sound.js` synthesises the sound effects. |
 | `test/game.test.js` | Unit tests for the rules (`npm test`). |

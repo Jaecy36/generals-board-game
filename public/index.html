@@ -3,37 +3,57 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0a0e13" />
   <title>Generals Online</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700;800&family=Saira+Stencil+One&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="app-shell">
-    <header>
-      <div>
-        <h1>Generals Online</h1>
-        <p>A hidden-rank strategy game for two friends.</p>
+    <header class="site-header">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="2.5" />
+          <path d="M24 9l4.4 9.6 10.4 1.1-7.8 7 2.3 10.3L24 31.7l-9.3 5.3 2.3-10.3-7.8-7 10.4-1.1z" fill="currentColor" />
+        </svg>
+        <div>
+          <h1>Generals Online</h1>
+          <p>Hidden ranks. Bold moves. Two commanders.</p>
+        </div>
       </div>
-      <button id="rulesBtn" class="ghost" type="button">How to play</button>
+      <div class="header-actions">
+        <button id="soundBtn" class="icon-btn" type="button" aria-pressed="true" title="Sound on/off">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z" /><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /><path class="mute" d="M16 9l5 6M21 9l-5 6" /></svg>
+          <span class="sr-only">Sound</span>
+        </button>
+        <button id="rulesBtn" class="btn ghost" type="button">How to play</button>
+      </div>
     </header>
 
     <!-- LOBBY -->
     <section id="lobby" class="lobby">
+      <div class="lobby-hero">
+        <h2>Command your army. Outwit your friend.</h2>
+        <p>21 pieces each, ranks hidden from the enemy. Challenge, bluff and capture the Flag.</p>
+      </div>
       <div class="lobby-row">
-        <label for="nameInput">Your name</label>
+        <label for="nameInput">Callsign</label>
         <input id="nameInput" type="text" maxlength="20" placeholder="e.g. Alex" autocomplete="nickname" />
       </div>
       <div class="lobby-actions">
         <div class="lobby-card">
-          <h2>New game</h2>
+          <h3>New game</h3>
           <p>Create a game and send the invite link to a friend.</p>
-          <button id="createBtn" type="button">Create game</button>
+          <button id="createBtn" class="btn primary" type="button">Create game</button>
         </div>
         <div class="lobby-card">
-          <h2>Join a friend</h2>
+          <h3>Join a friend</h3>
           <p>Open their invite link, or type the 5-letter code.</p>
           <div class="join-row">
             <input id="codeInput" type="text" maxlength="5" placeholder="CODE" autocomplete="off" />
-            <button id="joinBtn" type="button">Join</button>
+            <button id="joinBtn" class="btn primary" type="button">Join</button>
           </div>
         </div>
       </div>
@@ -42,12 +62,13 @@
 
     <!-- GAME -->
     <section id="game" class="game hidden">
-      <div class="topbar">
+      <div class="hud">
         <div class="invite">
-          <span>Game code <strong id="codeLabel"></strong></span>
-          <button id="copyLinkBtn" class="ghost small" type="button">Copy invite link</button>
+          <span class="eyebrow">Game code</span>
+          <strong id="codeLabel"></strong>
+          <button id="copyLinkBtn" class="btn ghost small" type="button">Copy invite link</button>
         </div>
-        <div class="players">
+        <div class="matchup" id="matchup">
           <div id="playerBlue" class="player blue"></div>
           <div id="scoreLabel" class="score"></div>
           <div id="playerRed" class="player red"></div>
@@ -59,60 +80,70 @@
       <div class="game-area">
         <aside class="sidebar-left">
           <div id="setupPanel" class="panel">
-            <h3>Your army</h3>
-            <p class="hint">Pick a piece, then click a square on your three rows. Click a placed piece to move or swap it. Double-click to take it back.</p>
+            <h3 class="panel-title">Your army</h3>
+            <p class="hint">Pick a piece, then a square on your three rows. Click a placed piece to move or swap it; double-click to take it back.</p>
             <div id="pieceTray" class="piece-tray"></div>
           </div>
           <div id="lossPanel" class="panel hidden">
-            <h3>Casualties</h3>
-            <p id="enemyLost" class="hint"></p>
+            <h3 class="panel-title">Enemy losses</h3>
+            <div id="enemyPips" class="pips" aria-label="Enemy pieces eliminated"></div>
+            <h3 class="panel-title">Your losses</h3>
             <div id="ownLost" class="lost-list"></div>
           </div>
         </aside>
 
-        <div class="board-wrapper">
-          <div id="board" class="board" aria-label="Game board"></div>
+        <div id="boardWrapper" class="board-wrapper">
+          <span class="bracket tl"></span><span class="bracket tr"></span><span class="bracket bl"></span><span class="bracket br"></span>
+          <div class="board-frame">
+            <div id="rowLabels" class="row-labels" aria-hidden="true"></div>
+            <div id="board" class="board" aria-label="Game board"></div>
+            <div></div>
+            <div id="colLabels" class="col-labels" aria-hidden="true"></div>
+          </div>
         </div>
 
         <aside class="sidebar-right">
           <div class="panel controls">
             <div id="setupControls" class="button-row">
-              <button id="randomBtn" type="button" class="ghost">Random setup</button>
-              <button id="clearBtn" type="button" class="ghost">Clear</button>
-              <button id="readyBtn" type="button">Ready</button>
+              <button id="randomBtn" type="button" class="btn ghost">Random setup</button>
+              <button id="clearBtn" type="button" class="btn ghost">Clear</button>
+              <button id="readyBtn" type="button" class="btn primary">Ready</button>
             </div>
             <div id="playControls" class="button-row hidden">
-              <button id="drawBtn" type="button" class="ghost">Offer draw</button>
-              <button id="declineBtn" type="button" class="ghost hidden">Decline draw</button>
-              <button id="resignBtn" type="button" class="danger">Resign</button>
+              <button id="drawBtn" type="button" class="btn ghost">Offer draw</button>
+              <button id="declineBtn" type="button" class="btn ghost hidden">Decline draw</button>
+              <button id="resignBtn" type="button" class="btn danger">Resign</button>
             </div>
             <div id="overControls" class="button-row hidden">
-              <button id="rematchBtn" type="button">Rematch</button>
-              <button id="leaveBtn" type="button" class="ghost">New game</button>
+              <button id="rematchBtn" type="button" class="btn primary">Rematch</button>
+              <button id="leaveBtn" type="button" class="btn ghost">New game</button>
             </div>
           </div>
           <div class="panel">
-            <h3>Battle log</h3>
+            <h3 class="panel-title">Battle log</h3>
             <ol id="log" class="log"></ol>
           </div>
           <div class="panel">
-            <h3>Chat</h3>
+            <h3 class="panel-title">Comms</h3>
             <div id="chat" class="chat"></div>
             <form id="chatForm" class="chat-form">
               <input id="chatInput" type="text" maxlength="200" placeholder="Say something…" autocomplete="off" />
-              <button type="submit" class="small">Send</button>
+              <button type="submit" class="btn small primary">Send</button>
             </form>
           </div>
         </aside>
       </div>
     </section>
 
-    <div id="toast" class="turn-toast"></div>
+    <div id="toast" class="toast"></div>
   </div>
+
+  <div id="overlay" class="overlay" aria-live="polite"></div>
+  <canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
 
   <!-- RULES -->
   <dialog id="rulesDialog" class="rules">
-    <form method="dialog"><button class="ghost small close" type="submit">Close</button></form>
+    <form method="dialog"><button class="btn ghost small close" type="submit">Close</button></form>
     <h2>How to play</h2>
     <ol>
       <li><strong>Setup.</strong> Place all 21 pieces on your first three rows (6 squares stay empty). Your opponent can't see your ranks, ever, until the game ends.</li>
@@ -132,6 +163,8 @@
   </dialog>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script src="sound.js"></script>
+  <script src="fx.js"></script>
   <script src="client.js"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-/* global io */
+/* global io, FX, Sound */
 const socket = io();
 
 const ROWS = 8;
@@ -10,23 +10,24 @@ const ORDER = ['general5', 'general4', 'general3', 'general2', 'general1', 'colo
   'captain', 'lieutenant1', 'lieutenant2', 'sergeant', 'private', 'spy', 'flag'];
 
 const PIECES = {
-  general5: { label: '5★ General', img: 'G5.png' },
-  general4: { label: '4★ General', img: 'G4.png' },
-  general3: { label: '3★ General', img: 'G3.png' },
-  general2: { label: '2★ General', img: 'G2.png' },
-  general1: { label: '1★ General', img: 'G1.png' },
-  colonel: { label: 'Colonel', img: 'CL.png' },
-  lt_colonel: { label: 'Lt. Colonel', img: 'LtCol.png' },
-  major: { label: 'Major', img: 'Major.png' },
-  captain: { label: 'Captain', img: 'CAPT.png' },
-  lieutenant1: { label: '1st Lieutenant', img: '1LT.png' },
-  lieutenant2: { label: '2nd Lieutenant', img: '2LT.png' },
-  sergeant: { label: 'Sergeant', img: 'SGT.png' },
-  private: { label: 'Private', img: 'PRVT.png' },
-  spy: { label: 'Spy', img: 'SPY.png' },
-  flag: { label: 'Flag', img: 'FLAG.png' }
+  general5: { label: '5★ General', badge: '5★', img: 'G5.png' },
+  general4: { label: '4★ General', badge: '4★', img: 'G4.png' },
+  general3: { label: '3★ General', badge: '3★', img: 'G3.png' },
+  general2: { label: '2★ General', badge: '2★', img: 'G2.png' },
+  general1: { label: '1★ General', badge: '1★', img: 'G1.png' },
+  colonel: { label: 'Colonel', badge: 'COL', img: 'CL.png' },
+  lt_colonel: { label: 'Lt. Colonel', badge: 'LTC', img: 'LtCol.png' },
+  major: { label: 'Major', badge: 'MAJ', img: 'Major.png' },
+  captain: { label: 'Captain', badge: 'CPT', img: 'CAPT.png' },
+  lieutenant1: { label: '1st Lieutenant', badge: '1LT', img: '1LT.png' },
+  lieutenant2: { label: '2nd Lieutenant', badge: '2LT', img: '2LT.png' },
+  sergeant: { label: 'Sergeant', badge: 'SGT', img: 'SGT.png' },
+  private: { label: 'Private', badge: 'PVT', img: 'PRVT.png' },
+  spy: { label: 'Spy', badge: 'SPY', img: 'SPY.png' },
+  flag: { label: 'Flag', badge: 'FLAG', img: 'FLAG.png' }
 };
 const imgSrc = (type) => `images/${PIECES[type].img}?v=2`;
+const EMBLEM = '<svg class="emblem" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/><path d="M24 10l4.2 9.1 9.9 1.1-7.4 6.7 2.1 9.8L24 31.6l-8.8 5.1 2.1-9.8-7.4-6.7 9.9-1.1z"/></svg>';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -41,10 +42,22 @@ let selectedTray = null; // type of piece picked from the tray (setup)
 let selectedSquare = null; // [r, c] of own piece picked on the board
 let pendingJoin = null;
 
+// ---------- sound toggle ----------
+
+function syncSoundBtn() {
+  $('soundBtn').setAttribute('aria-pressed', String(!Sound.isMuted()));
+  $('soundBtn').title = Sound.isMuted() ? 'Sound off' : 'Sound on';
+}
+$('soundBtn').addEventListener('click', () => {
+  Sound.setMuted(!Sound.isMuted());
+  syncSoundBtn();
+  Sound.play('select');
+});
+syncSoundBtn();
+
 // ---------- identity & lobby ----------
 
-const storedName = localStorage.getItem('generals:name') || '';
-$('nameInput').value = storedName;
+$('nameInput').value = localStorage.getItem('generals:name') || '';
 const myName = () => {
   const n = $('nameInput').value.trim().slice(0, 20);
   localStorage.setItem('generals:name', n);
@@ -73,19 +86,16 @@ function joinCode(code) {
 $('joinBtn').addEventListener('click', () => joinCode($('codeInput').value));
 $('codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinCode($('codeInput').value); });
 
-// Rejoin automatically: invite links carry ?game=CODE, and the token in localStorage gives you your seat back.
+// Invite links carry ?game=CODE; the token in storage gives you your seat back.
 const urlCode = new URLSearchParams(location.search).get('game');
-if (urlCode) {
-  $('codeInput').value = urlCode.toUpperCase();
-}
+if (urlCode) $('codeInput').value = urlCode.toUpperCase();
 
 socket.on('connect', () => {
   if (state) return joinCode(state.code); // reconnecting after a dropped connection
   if (!urlCode) return;
   const code = urlCode.toUpperCase();
-  if (sessionStorage.getItem(tokenKey(code)) || localStorage.getItem(tokenKey(code))) return joinCode(code); // rejoin
-  // First visit from an invite link: let them type their name first.
-  lobbyStatus(`You've been invited to game ${code}. Enter your name and click Join.`);
+  if (sessionStorage.getItem(tokenKey(code)) || localStorage.getItem(tokenKey(code))) return joinCode(code);
+  lobbyStatus(`You've been invited to game ${code}. Enter your callsign and click Join.`);
   $('nameInput').focus();
 });
 
@@ -103,6 +113,7 @@ socket.on('joined', ({ code, color, token }) => {
 });
 
 socket.on('problem', (message) => {
+  Sound.play('error');
   if (pendingJoin || !state) lobbyStatus(message);
   else toast(message, 'error');
   pendingJoin = null;
@@ -116,16 +127,13 @@ $('copyLinkBtn').addEventListener('click', async () => {
   const link = `${location.origin}${location.pathname}?game=${state.code}`;
   try {
     await navigator.clipboard.writeText(link);
-    toast('Invite link copied. Send it to your friend!');
+    toast('Invite link copied');
   } catch {
     prompt('Copy this invite link:', link);
   }
 });
 
-$('leaveBtn').addEventListener('click', () => {
-  location.href = location.pathname;
-});
-
+$('leaveBtn').addEventListener('click', () => { location.href = location.pathname; });
 $('rulesBtn').addEventListener('click', () => $('rulesDialog').showModal());
 
 // ---------- actions ----------
@@ -133,9 +141,7 @@ $('rulesBtn').addEventListener('click', () => $('rulesDialog').showModal());
 $('randomBtn').addEventListener('click', () => socket.emit('randomize'));
 $('clearBtn').addEventListener('click', () => socket.emit('clear'));
 $('readyBtn').addEventListener('click', () => socket.emit('ready', { ready: !state.ready[state.you] }));
-$('resignBtn').addEventListener('click', () => {
-  if (confirm('Resign this game?')) socket.emit('resign');
-});
+$('resignBtn').addEventListener('click', () => { if (confirm('Resign this game?')) socket.emit('resign'); });
 $('drawBtn').addEventListener('click', () => socket.emit('offerDraw'));
 $('declineBtn').addEventListener('click', () => socket.emit('declineDraw'));
 $('rematchBtn').addEventListener('click', () => socket.emit('rematch'));
@@ -146,30 +152,123 @@ $('chatForm').addEventListener('submit', (e) => {
   $('chatInput').value = '';
 });
 
-// ---------- state ----------
+// ---------- state updates: render, then animate and play sounds for what changed ----------
+
+const sameMove = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 socket.on('state', (next) => {
   const prev = state;
+  const before = prev ? FX.snapshot($('board')) : null;
   state = next;
   if (state.phase !== 'setup') selectedTray = null;
-  if (prev && prev.phase === 'playing' && state.phase === 'playing' && prev.turn !== state.turn && state.turn === state.you) {
-    toast("Your turn");
-  }
-  if (prev && prev.phase === 'setup' && state.phase === 'playing') toast('Battle begins!');
-  if (prev && prev.phase !== 'over' && state.phase === 'over') toast(resultText(), 'big');
   render();
+  react(prev, before);
 });
 
-const unitAt = (r, c) => state.units.find((u) => u.pos && u.pos[0] === r && u.pos[1] === c);
+function react(prev, before) {
+  if (!prev) return;
+  const me = state.you;
+  const newMove = state.lastMove && !sameMove(state.lastMove, prev.lastMove) && state.phase !== 'setup' ? state.lastMove : null;
+  const startedBattle = prev.phase === 'setup' && state.phase === 'playing';
+  const newGame = prev.phase === 'over' && state.phase === 'setup';
+  const placedBefore = prev.units.filter((u) => u.color === me && u.pos).length;
+  const placedNow = state.units.filter((u) => u.color === me && u.pos).length;
+  const setupBurst = state.phase === 'setup' && Math.abs(placedNow - placedBefore) > 1;
+
+  FX.animateBoard($('board'), newGame ? null : before, { move: newMove, you: me, setupBurst: setupBurst || startedBattle });
+
+  // setup sounds
+  if (state.phase === 'setup' && !newGame) {
+    if (setupBurst) Sound.play('shuffle');
+    else if (placedNow !== placedBefore || movedInSetup(prev)) Sound.play('place');
+    if (state.ready[me] && !prev.ready[me]) Sound.play('select');
+  }
+  if (newGame) {
+    Sound.play('shuffle');
+    FX.title('Rematch', 'Set up your army', '');
+  }
+
+  // moves and challenges
+  if (newMove) {
+    if (newMove.challenge) {
+      Sound.play('clash', 0.2);
+      const mine = newMove.color === me;
+      const res = newMove.challenge === 'both' ? 'tie' : (newMove.challenge === 'attacker') === mine ? 'won' : 'lost';
+      Sound.play(res, 0.55);
+    } else {
+      Sound.play('move');
+    }
+  }
+
+  if (startedBattle) {
+    Sound.play('start');
+    FX.title('Battle begins', `${nameOf(state.firstTurn)} moves first`);
+    if (state.turn === me) Sound.play('turn', 1.6);
+  } else if (state.phase === 'playing' && prev.phase === 'playing' && prev.turn !== state.turn && state.turn === me) {
+    Sound.play('turn', newMove && newMove.challenge ? 1.1 : 0.45);
+    toast('Your turn');
+  }
+
+  // game over
+  if (prev.phase !== 'over' && state.phase === 'over') {
+    const delay = newMove && newMove.challenge ? 900 : 300;
+    setTimeout(() => {
+      const why = reasonText();
+      if (state.winner === 'draw') {
+        Sound.play('draw');
+        FX.title('Draw', why, 'draw', true);
+      } else if (state.winner === me) {
+        Sound.play('victory');
+        FX.title('Victory', why, 'win', true);
+        FX.confetti([...FX.TEAM_COLORS[me], '#f0c76a', '#ffe39a', '#ffffff']);
+      } else {
+        Sound.play('defeat');
+        FX.title('Defeat', why, 'lose', true);
+      }
+    }, delay);
+  }
+
+  // alerts
+  const opp = enemy();
+  if (state.drawOffer === opp && prev.drawOffer !== opp) Sound.play('alert');
+  if (threatened() && !threatened(prev)) Sound.play('alert', 0.5);
+  if (state.chat.length > prev.chat.length && state.chat[state.chat.length - 1].color !== me) Sound.play('chat');
+  if (state.seats[opp] && !prev.seats[opp]) {
+    Sound.play('alert');
+    toast(`${state.seats[opp].name} joined`);
+  }
+}
+
+function movedInSetup(prev) {
+  const key = (s) => s.units.filter((u) => u.color === s.you && u.pos).map((u) => `${u.id}@${u.pos}`).sort().join();
+  return key(prev) !== key(state);
+}
+
+function reasonText() {
+  const loserIsMe = state.winner !== 'draw' && state.winner !== state.you;
+  return {
+    flag_captured: loserIsMe ? 'Your Flag was captured' : 'The enemy Flag was captured',
+    flag_reached: loserIsMe ? 'Their Flag broke through your lines' : 'Your Flag reached the far side',
+    resigned: loserIsMe ? 'You resigned' : 'The enemy resigned',
+    no_moves: 'No legal moves left',
+    no_progress: '50 moves each without a challenge',
+    agreed: 'Agreed by both commanders'
+  }[state.reason] || '';
+}
+
+const unitAt = (r, c, s = state) => s.units.find((u) => u.pos && u.pos[0] === r && u.pos[1] === c);
 const mine = (u) => u && u.color === state.you;
 const nameOf = (color) => (state.seats[color] && state.seats[color].name) || color[0].toUpperCase() + color.slice(1);
 const enemy = () => (state.you === 'blue' ? 'red' : 'blue');
+const threatened = (s = state) => s.phase === 'playing' && s.units.some((u) => u.color !== s.you && u.pos && u.pos[0] === BACK_ROW[u.color]);
 
 function resultText() {
   if (!state.winner) return '';
   if (state.winner === 'draw') return 'Draw.';
-  return state.winner === state.you ? 'You win!' : `${nameOf(state.winner)} wins.`;
+  return state.winner === state.you ? 'Victory!' : `${nameOf(state.winner)} wins.`;
 }
+
+// ---------- rendering ----------
 
 function render() {
   renderPlayers();
@@ -178,7 +277,10 @@ function render() {
   renderSide();
   renderLog();
   renderChat();
-  document.title = state.phase === 'playing' && state.turn === state.you ? '● Your turn · Generals Online' : 'Generals Online';
+  const myTurn = state.phase === 'playing' && state.turn === state.you;
+  $('boardWrapper').classList.toggle('my-turn', myTurn);
+  $('boardWrapper').classList.toggle('lost', state.phase === 'over' && state.winner !== 'draw' && state.winner !== state.you);
+  document.title = myTurn ? '● Your turn · Generals Online' : 'Generals Online';
 }
 
 function renderPlayers() {
@@ -186,13 +288,13 @@ function renderPlayers() {
     const box = $(color === 'blue' ? 'playerBlue' : 'playerRed');
     const seat = state.seats[color];
     box.innerHTML = '';
-    const dot = el('span', `dot ${seat && seat.online ? 'on' : ''}`);
-    box.append(dot, el('span', 'pname', seat ? seat.name : 'Waiting for friend…'));
+    box.append(el('span', `dot ${seat && seat.online ? 'on' : ''}`), el('span', 'pname', seat ? seat.name : 'Waiting…'));
     if (color === state.you) box.append(el('span', 'you-tag', 'you'));
-    if (state.phase === 'setup' && seat) box.append(el('span', 'tag', state.ready[color] ? 'ready' : 'setting up'));
+    if (state.phase === 'setup' && seat) box.append(el('span', `tag ${state.ready[color] ? 'ready' : ''}`, state.ready[color] ? 'ready' : 'deploying'));
     box.classList.toggle('active', state.phase === 'playing' && state.turn === color);
   }
-  $('scoreLabel').textContent = `${state.score.blue} – ${state.score.red}${state.score.draw ? ` (${state.score.draw} draw)` : ''}`;
+  $('scoreLabel').textContent = `${state.score.blue} – ${state.score.red}`;
+  $('scoreLabel').title = state.score.draw ? `${state.score.draw} draw(s)` : 'Score';
 }
 
 function showBanner(text, kind = '') {
@@ -203,31 +305,30 @@ function showBanner(text, kind = '') {
 
 function renderBanner() {
   const opp = enemy();
-  if (!state.seats[opp]) return showBanner('Waiting for your friend to join. Click "Copy invite link" and send it to them. You can set up your army meanwhile.', 'info');
-  if (state.seats[opp] && !state.seats[opp].online && state.phase !== 'over') {
+  if (!state.seats[opp]) return showBanner('Waiting for your friend. Click "Copy invite link" and send it to them. You can deploy your army meanwhile.', 'info');
+  if (!state.seats[opp].online && state.phase !== 'over') {
     return showBanner(`${nameOf(opp)} disconnected. The game is saved; they can rejoin with the same link.`, 'warn');
   }
   if (state.phase === 'setup') {
     const left = state.units.filter((u) => mine(u) && !u.pos).length;
-    if (state.ready[state.you]) return showBanner(`You're ready. Waiting for ${nameOf(opp)}…`, 'info');
-    if (left) return showBanner(`Setup: place ${left} more piece${left === 1 ? '' : 's'} on your three rows (or click Random setup).`, 'info');
-    return showBanner('All pieces placed. Click Ready when you are happy with your setup.', 'info');
+    if (state.ready[state.you]) return showBanner(`You're ready. Waiting for ${nameOf(opp)} to deploy…`, 'wait');
+    if (left) return showBanner(`Deploy ${left} more piece${left === 1 ? '' : 's'} on your three rows, or click Random setup.`, 'info');
+    return showBanner('Army deployed. Click Ready when you are happy with your setup.', 'info');
   }
   if (state.phase === 'over') {
     const won = state.winner === state.you;
-    return showBanner(`${resultText()} All pieces are now revealed.`, state.winner === 'draw' ? 'info' : won ? 'win' : 'lose');
+    return showBanner(`${resultText()} ${reasonText()}. All pieces are revealed.`, state.winner === 'draw' ? 'info' : won ? 'win' : 'lose');
   }
   if (state.drawOffer === opp) return showBanner(`${nameOf(opp)} offers a draw. Click "Accept draw" or "Decline draw".`, 'warn');
   if (state.myFlagPending) return showBanner('Your Flag is on the far side! Survive this turn and you win.', 'win');
-  const threat = state.units.some((u) => u.color === opp && u.pos && u.pos[0] === BACK_ROW[opp]);
   const quietLeft = 100 - state.quietPlies;
   const quietNote = quietLeft <= 20 ? ` (${Math.ceil(quietLeft / 2)} moves each left before a draw)` : '';
   if (state.turn === state.you) {
-    return showBanner(threat
-      ? '⚠ Your move. An enemy piece is on your back row: if it is their Flag, deal with it now.'
-      : `Your move${quietNote}.`, threat ? 'warn' : 'turn');
+    return showBanner(threatened()
+      ? 'Your move. An enemy piece is on your back row: if it is their Flag, deal with it now!'
+      : `Your move${quietNote}.`, threatened() ? 'warn' : 'turn');
   }
-  return showBanner(`${nameOf(opp)} is thinking…${quietNote}`);
+  return showBanner(`${nameOf(opp)} is thinking…${quietNote}`, 'wait');
 }
 
 function legalTargets(from) {
@@ -243,35 +344,52 @@ function legalTargets(from) {
   return out;
 }
 
+function renderLabels(flip) {
+  const rows = $('rowLabels');
+  const cols = $('colLabels');
+  rows.innerHTML = '';
+  cols.innerHTML = '';
+  for (let d = 0; d < ROWS; d++) rows.append(el('span', '', String((flip ? ROWS - 1 - d : d) + 1)));
+  for (let d = 0; d < COLS; d++) cols.append(el('span', '', COL_NAMES[flip ? d : COLS - 1 - d]));
+}
+
 function renderBoard() {
   const board = $('board');
   board.innerHTML = '';
   const flip = state.you === 'blue'; // your own rows are always at the bottom
+  renderLabels(flip);
   const setup = state.phase === 'setup' && !state.ready[state.you];
   const targets = state.phase === 'playing' && state.turn === state.you ? legalTargets(selectedSquare) : [];
-  const last = state.lastMove;
+  const last = state.phase !== 'setup' ? state.lastMove : null;
+  const myBack = BACK_ROW[enemy()];
+  const threat = threatened();
 
   for (let dr = 0; dr < ROWS; dr++) {
     const r = flip ? ROWS - 1 - dr : dr;
     for (let dc = 0; dc < COLS; dc++) {
       const c = flip ? dc : COLS - 1 - dc;
-      const cell = el('button', `cell ${(r + c) % 2 ? 'dark' : 'light'}`);
+      const cell = el('button', `cell${(r + c) % 2 ? ' alt' : ''}`);
       cell.type = 'button';
       cell.dataset.r = r;
       cell.dataset.c = c;
       cell.setAttribute('aria-label', `${COL_NAMES[c]}${r + 1}`);
-      if (SETUP_ROWS[state.you].includes(r) && state.phase === 'setup') cell.classList.add('zone');
-      if (last && ((last.from[0] === r && last.from[1] === c) || (last.to[0] === r && last.to[1] === c))) cell.classList.add('last');
+      if (state.phase === 'setup' && SETUP_ROWS[state.you].includes(r)) cell.classList.add('zone');
+      else if (SETUP_ROWS.blue.includes(r)) cell.classList.add('home-blue');
+      else if (SETUP_ROWS.red.includes(r)) cell.classList.add('home-red');
+      if (dr === 4) cell.classList.add('front');
+      if (last && last.from[0] === r && last.from[1] === c) cell.classList.add('last-from');
+      if (last && last.to[0] === r && last.to[1] === c) cell.classList.add('last-to');
       if (selectedSquare && selectedSquare[0] === r && selectedSquare[1] === c) cell.classList.add('selected');
       const t = targets.find((x) => x.r === r && x.c === c);
       if (t) cell.classList.add(t.attack ? 'attackable' : 'movable');
       if (setup && (selectedTray || selectedSquare) && SETUP_ROWS[state.you].includes(r)) cell.classList.add('placeable');
+      if (threat && r === myBack) cell.classList.add('threat');
 
       const u = unitAt(r, c);
-      if (u) cell.append(renderUnit(u));
-      if (dc === 0) cell.append(el('span', 'coord row', String(r + 1)));
-      if (dr === ROWS - 1) cell.append(el('span', 'coord col', COL_NAMES[c]));
-
+      if (u) {
+        cell.classList.add('occupied');
+        cell.append(renderUnit(u));
+      }
       cell.addEventListener('click', () => onCell(r, c));
       cell.addEventListener('dblclick', () => {
         const unit = unitAt(r, c);
@@ -286,18 +404,21 @@ function renderBoard() {
 }
 
 function renderUnit(u) {
-  const wrap = el('div', `unit ${u.color}`);
+  const wrap = el('div', `unit ${u.color}${mine(u) ? ' mine' : ''}`);
+  wrap.dataset.id = u.id;
   if (u.type) {
+    const face = el('div', 'unit-face');
     const img = el('img', 'unit-image');
     img.src = imgSrc(u.type);
     img.alt = PIECES[u.type].label;
     img.draggable = false;
-    wrap.append(img, el('span', 'label', PIECES[u.type].label));
+    face.append(img);
+    wrap.append(face, el('span', 'rank-badge', PIECES[u.type].badge));
     wrap.title = PIECES[u.type].label;
     if (!mine(u)) wrap.classList.add('revealed');
   } else {
-    wrap.classList.add('hidden-enemy');
-    wrap.append(el('span', 'label', '?'));
+    wrap.classList.add('enemy');
+    wrap.innerHTML = EMBLEM;
     wrap.title = 'Unknown enemy piece';
   }
   return wrap;
@@ -308,7 +429,7 @@ function onCell(r, c) {
   const u = unitAt(r, c);
 
   if (state.phase === 'setup') {
-    if (state.ready[state.you]) return toast('Click "Not ready" to change your setup.');
+    if (state.ready[state.you]) return toast('Click "Not ready" to change your setup');
     const inZone = SETUP_ROWS[state.you].includes(r);
     if (selectedTray && inZone) {
       const piece = state.units.find((x) => mine(x) && !x.pos && x.type === selectedTray);
@@ -325,6 +446,7 @@ function onCell(r, c) {
       return render();
     }
     if (mine(u)) {
+      Sound.play('select');
       selectedSquare = [r, c];
       selectedTray = null;
       return render();
@@ -334,14 +456,16 @@ function onCell(r, c) {
 
   if (state.phase !== 'playing') return;
   if (mine(u)) {
-    selectedSquare = selectedSquare && selectedSquare[0] === r && selectedSquare[1] === c ? null : [r, c];
+    const same = selectedSquare && selectedSquare[0] === r && selectedSquare[1] === c;
+    selectedSquare = same ? null : [r, c];
+    if (!same) Sound.play('select');
     return render();
   }
   if (!selectedSquare) return;
   if (state.turn !== state.you) {
     selectedSquare = null;
     render();
-    return toast(`Wait for ${nameOf(enemy())} to move.`);
+    return toast(`Wait for ${nameOf(enemy())} to move`);
   }
   const ok = legalTargets(selectedSquare).some((t) => t.r === r && t.c === c);
   if (!ok) {
@@ -369,13 +493,24 @@ function renderSide() {
     $('clearBtn').disabled = ready;
     renderTray();
   } else {
-    $('enemyLost').textContent = `Enemy pieces eliminated: ${state.enemyLost} of 21`;
+    const pips = $('enemyPips');
+    pips.innerHTML = '';
+    for (let i = 0; i < 21; i++) pips.append(el('span', `pip${i < state.enemyLost ? ' down' : ''}`));
+    pips.title = `${state.enemyLost} of 21 enemy pieces eliminated`;
     const box = $('ownLost');
     box.innerHTML = '';
-    if (!state.lost.length) box.append(el('p', 'hint', 'You have lost no pieces yet.'));
+    if (!state.lost.length) box.append(el('p', 'hint', 'No losses yet.'));
     for (const type of ORDER) {
       const n = state.lost.filter((t) => t === type).length;
-      if (n) box.append(el('div', 'lost-item', `${PIECES[type].label}${n > 1 ? ` ×${n}` : ''}`));
+      if (!n) continue;
+      const item = el('div', 'lost-item');
+      item.title = PIECES[type].label;
+      const img = el('img');
+      img.src = imgSrc(type);
+      img.alt = PIECES[type].label;
+      item.append(img);
+      if (n > 1) item.append(el('span', 'n', `×${n}`));
+      box.append(item);
     }
   }
 
@@ -389,7 +524,7 @@ function renderSide() {
   if (state.phase === 'over') {
     const me = state.rematch[state.you];
     const them = state.rematch[enemy()];
-    $('rematchBtn').textContent = me ? 'Waiting for rematch…' : them ? 'Accept rematch' : 'Rematch';
+    $('rematchBtn').textContent = me ? 'Waiting…' : them ? 'Accept rematch' : 'Rematch';
     $('rematchBtn').disabled = me;
   }
 }
@@ -399,7 +534,7 @@ function renderTray() {
   tray.innerHTML = '';
   const unplaced = state.units.filter((u) => mine(u) && !u.pos);
   if (!unplaced.length) {
-    tray.append(el('p', 'hint', 'All 21 pieces placed.'));
+    tray.append(el('p', 'hint', 'All 21 pieces deployed.'));
     return;
   }
   for (const type of ORDER) {
@@ -415,16 +550,26 @@ function renderTray() {
     card.addEventListener('click', () => {
       selectedTray = selectedTray === type ? null : type;
       selectedSquare = null;
+      Sound.play('select');
       render();
     });
     tray.append(card);
   }
 }
 
+function logClass(line) {
+  if (/ wins|^Draw|^Game on/.test(line)) return 'big';
+  if (/^Your .* won\.$|held and won|attacked .* and won/.test(line)) return 'won';
+  if (/eliminated\.$|was eliminated/.test(line) && !/both/.test(line)) return 'lost';
+  if (/both/.test(line)) return 'tie';
+  if (/^You/.test(line)) return 'mine';
+  return 'theirs';
+}
+
 function renderLog() {
   const log = $('log');
   log.innerHTML = '';
-  for (const line of [...state.log].reverse()) log.append(el('li', '', line));
+  for (const line of [...state.log].reverse()) log.append(el('li', logClass(line), line));
 }
 
 function renderChat() {
@@ -444,7 +589,7 @@ let toastTimer = null;
 function toast(message, kind = '') {
   const t = $('toast');
   t.textContent = message;
-  t.className = `turn-toast visible ${kind}`;
+  t.className = `toast visible ${kind}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.className = 'turn-toast'; }, kind === 'big' ? 2600 : 1700);
+  toastTimer = setTimeout(() => { t.className = 'toast'; }, 1700);
 }
