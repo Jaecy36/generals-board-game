@@ -7,6 +7,7 @@ const { io: ioClient } = require('socket.io-client');
 const { fileStore } = require('../store');
 const { RateLimiter, hashToken, SESSION_MS } = require('../auth');
 const { createServer } = require('../server');
+const G = require('../game');
 
 const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
@@ -16,11 +17,11 @@ const roomy = () => ({
 });
 
 // One server + store; closed (with every socket) in `after` so `npm test` exits cleanly.
-async function startServer(limits) {
+async function startServer(limits, timeControls) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'generals-server-'));
   const store = fileStore(dir);
   await store.init();
-  const srv = createServer({ store, env: {}, limits });
+  const srv = createServer({ store, env: {}, limits, timeControls });
   const port = await srv.listen(0);
   const base = `http://127.0.0.1:${port}`;
   const sockets = [];
@@ -47,6 +48,7 @@ async function startServer(limits) {
       extraHeaders: cookie ? { cookie } : {}
     });
     sockets.push(s);
+    s.on('layouts', (list) => { s.lastLayouts = list; }); // kept so a test never misses the one sent on connect
     return new Promise((resolve, reject) => {
       s.once('connect', () => resolve(s));
       s.once('connect_error', reject);
@@ -414,4 +416,183 @@ test('sliding renewal', async () => {
   const me2 = await h.get('/api/auth/me', login.cookie);
   assert.equal(me2.status, 200);
   assert.equal(me2.setCookie, null);
+});
+
+// ---------- saved layouts ----------
+
+// Registers a fresh account and returns its cookie.
+async function player(name) {
+  const r = await h.post('/api/auth/register', { username: name, password: 'password1' });
+  assert.equal(r.status, 200);
+  return r.cookie;
+}
+
+// `a` creates a game (no clock) and `b` joins it, on harness `hh`. Returns the sockets and the code.
+async function pair(hh, cookieA, cookieB, timeControl = 'none') {
+  const a = await hh.connect(cookieA);
+  a.emit('create', { timeControl });
+  const { code } = await next(a, 'joined');
+  const b = await hh.connect(cookieB);
+  b.emit('join', { code });
+  await next(b, 'joined');
+  return { a, b, code };
+}
+
+const placed = (st) => st.units.filter((u) => u.color === st.you && u.pos);
+// The layout (cells) a player's own pieces make, as the server should report it.
+const cellsOf = (st) => placed(st).map((u) => `${u.type}@${u.pos}`).sort();
+const squaresOf = (color, cells) => cells.map((c) => `${c.type}@${G.squareFor(color, c.row, c.col)}`).sort();
+
+test('layouts list on connect', async () => {
+  const s = await h.connect(await player('Lena'));
+  await quiet();
+  assert.deepEqual(s.lastLayouts, []);
+  const anon = await h.connect(null);
+  await quiet();
+  assert.equal(anon.lastLayouts, undefined);
+});
+
+test('save requires a full army', async () => {
+  const { a } = await pair(h, await player('Mara'), await guest('Nell'));
+  a.emit('layouts:save', { name: 'A' });
+  assert.equal(typeof await next(a, 'problem'), 'string');
+  a.emit('randomize');
+  const st = await stateWhere(a, (x) => placed(x).length === 21);
+  a.emit('layouts:save', { name: 'A' });
+  const list = await next(a, 'layouts');
+  assert.equal(list.length, 1);
+  assert.equal(list[0].name, 'A');
+  assert.deepEqual(squaresOf(st.you, list[0].cells), cellsOf(st));
+});
+
+test('cap of five', async () => {
+  const { a } = await pair(h, await player('Orla'), await guest('Pia'));
+  a.emit('randomize');
+  for (let i = 1; i <= 5; i++) {
+    a.emit('layouts:save', { name: `L${i}` });
+    assert.equal((await next(a, 'layouts')).length, i);
+  }
+  a.emit('layouts:save', { name: 'L6' });
+  assert.equal(typeof await next(a, 'problem'), 'string');
+  const first = a.lastLayouts[0];
+  a.emit('layouts:save', { name: 'L6', replaceId: first.id });
+  const list = await next(a, 'layouts');
+  assert.equal(list.length, 5);
+  assert.ok(list.some((l) => l.name === 'L6'));
+});
+
+test('load', async () => {
+  const { a, b, code } = await pair(h, await player('Quin'), await guest('Rex'));
+  a.emit('randomize');
+  const st = await stateWhere(a, (x) => placed(x).length === 21);
+  const before = cellsOf(st);
+  a.emit('layouts:save', { name: 'Keep' });
+  const [layout] = await next(a, 'layouts');
+  a.emit('clear');
+  await stateWhere(a, (x) => placed(x).length === 0);
+  a.emit('layouts:load', { id: layout.id });
+  const loaded = await stateWhere(a, (x) => placed(x).length === 21);
+  assert.deepEqual(cellsOf(loaded), before);
+  // Ready: loading is refused and the board stays.
+  a.emit('ready', { ready: true });
+  await stateWhere(a, (x) => x.ready && x.ready[x.you]);
+  a.emit('layouts:load', { id: layout.id });
+  assert.equal(typeof await next(a, 'problem'), 'string');
+  const mine = h.srv.rooms.get(code).game.units.filter((u) => u.color === 'blue');
+  assert.deepEqual(mine.map((u) => `${u.type}@${u.pos}`).sort(), before, 'board unchanged');
+  // During play: refused too.
+  b.emit('randomize');
+  b.emit('ready', { ready: true });
+  await stateWhere(a, (x) => x.phase === 'playing');
+  a.emit('layouts:load', { id: layout.id });
+  assert.equal(typeof await next(a, 'problem'), 'string');
+});
+
+test("another user's id", async () => {
+  const { a } = await pair(h, await player('Sal'), await guest('Tess'));
+  a.emit('randomize');
+  await stateWhere(a, (x) => placed(x).length === 21);
+  a.emit('layouts:save', { name: 'Mine' });
+  const [layout] = await next(a, 'layouts');
+  const other = await h.connect(await player('Uma'));
+  other.emit('create', { timeControl: 'none' });
+  await next(other, 'joined');
+  for (const [ev, body] of [['layouts:load', { id: layout.id }], ['layouts:rename', { id: layout.id, name: 'X' }], ['layouts:delete', { id: layout.id }], ['layouts:default', { id: layout.id }]]) {
+    other.emit(ev, body);
+    assert.equal(typeof await next(other, 'problem'), 'string', ev);
+  }
+  a.emit('layouts:rename', { id: layout.id, name: 'Renamed' });
+  assert.equal((await next(a, 'layouts'))[0].name, 'Renamed');
+});
+
+test('default placed when setup begins, and after a rematch', async () => {
+  const alex = await player('Vera');
+  const sam = await guest('Walt');
+  const first = await pair(h, alex, sam);
+  first.a.emit('randomize');
+  await stateWhere(first.a, (x) => placed(x).length === 21);
+  first.a.emit('layouts:save', { name: 'Fav' });
+  const [layout] = await next(first.a, 'layouts');
+  first.a.emit('layouts:default', { id: layout.id });
+  assert.equal((await next(first.a, 'layouts'))[0].isDefault, true);
+
+  const a = await h.connect(alex);
+  const seen = stateWhere(a, (x) => placed(x).length === 21);
+  a.emit('create', { timeControl: 'none' });
+  const { code } = await next(a, 'joined');
+  assert.deepEqual(cellsOf(await seen), squaresOf('blue', layout.cells));
+  const b = await h.connect(sam);
+  const bSeen = stateWhere(b, (x) => x.seats.blue && x.seats.red);
+  b.emit('join', { code });
+  await next(b, 'joined');
+  assert.equal(placed(await bSeen).length, 0, 'no default, nothing placed');
+
+  // Rematch: the default goes down again.
+  a.emit('ready', { ready: true });
+  b.emit('randomize');
+  b.emit('ready', { ready: true });
+  await stateWhere(a, (x) => x.phase === 'playing');
+  b.emit('resign');
+  await stateWhere(a, (x) => x.phase === 'over');
+  const again = stateWhere(a, (x) => x.phase === 'setup' && placed(x).length === 21);
+  a.emit('rematch');
+  b.emit('rematch');
+  const st = await again;
+  assert.deepEqual(cellsOf(st), squaresOf(st.you, layout.cells));
+});
+
+test('setup timeout uses the default', async () => {
+  const timeControls = {
+    none: { label: 'No clock', clock: null, setupMs: null },
+    fast: { label: 'Fast', clock: null, setupMs: 300 }
+  };
+  const t = await startServer(roomy(), timeControls);
+  try {
+    const reg = async (name) => (await t.post('/api/auth/register', { username: name, password: 'password1' })).cookie;
+    const alex = await reg('Xena');
+    const sam = await reg('Yuri');
+    const first = await pair(t, alex, await reg('Zed'));
+    first.a.emit('randomize');
+    await stateWhere(first.a, (x) => placed(x).length === 21);
+    first.a.emit('layouts:save', { name: 'Fav' });
+    const [layout] = await next(first.a, 'layouts');
+    first.a.emit('layouts:default', { id: layout.id });
+    await next(first.a, 'layouts');
+
+    const a = await t.connect(alex);
+    const full = stateWhere(a, (x) => placed(x).length === 21);
+    a.emit('create', { timeControl: 'fast' });
+    const { code } = await next(a, 'joined');
+    await full;
+    a.emit('clear');
+    await stateWhere(a, (x) => placed(x).length === 0);
+    const b = await t.connect(sam);
+    b.emit('join', { code });
+    await next(b, 'joined');
+    b.emit('randomize');
+    const done = await stateWhere(a, (x) => x.phase === 'playing', 3000);
+    assert.deepEqual(cellsOf(done), squaresOf(done.you, layout.cells));
+  } finally {
+    await t.close();
+  }
 });

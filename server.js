@@ -57,8 +57,9 @@ function defaultLimits() {
 
 // Builds the whole game server around a store (already initialised by the caller, who also closes it).
 // Nothing listens until listen() is called.
-function createServer({ store, env = {}, limits } = {}) {
+function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS } = {}) {
   void env; // reserved for per-deployment settings
+  const tcs = timeControls; // tests may inject short setup times
   limits = limits || defaultLimits();
 
   const app = express();
@@ -94,7 +95,7 @@ function createServer({ store, env = {}, limits } = {}) {
   });
 
   app.get('/api/time-controls', (req, res) => {
-    res.json({ default: DEFAULT_TC, options: Object.entries(TIME_CONTROLS).map(([id, t]) => ({ id, label: t.label })) });
+    res.json({ default: DEFAULT_TC, options: Object.entries(tcs).map(([id, t]) => ({ id, label: t.label })) });
   });
 
   /** code -> { code, seats: {blue, red}, game, score, rematch, log, chat, lastActive }
@@ -115,7 +116,7 @@ function createServer({ store, env = {}, limits } = {}) {
       code: newRoomCode(),
       tc,
       seats: { blue: null, red: null },
-      game: G.createGame(Math.random() < 0.5 ? 'blue' : 'red', TIME_CONTROLS[tc]),
+      game: G.createGame(Math.random() < 0.5 ? 'blue' : 'red', tcs[tc]),
       score: { blue: 0, red: 0, draw: 0 },
       rematch: { blue: false, red: false },
       log: [], // { text: {blue, red} } built from game events
@@ -215,10 +216,48 @@ function createServer({ store, env = {}, limits } = {}) {
     else if (g.phase === 'setup' && g.setup && g.setup.deadline !== null) at = g.setup.deadline;
     if (at === null) return;
     room.timer = setTimeout(() => {
-      const now = Date.now();
-      if (G.checkClock(room.game, now) || G.setupTimeout(room.game, now)) broadcast(room);
-      else schedule(room);
+      onTimer(room).catch((e) => console.error('Room timer failed:', e.message));
     }, Math.max(0, at - Date.now()) + 25);
+  }
+
+  async function onTimer(room) {
+    const game = room.game;
+    if (G.checkClock(game, Date.now())) return broadcast(room);
+    if (game.phase === 'setup' && game.setup && game.setup.deadline !== null && Date.now() >= game.setup.deadline) {
+      // Late players' default layouts go down first; the rest is placed at random.
+      const defaults = {};
+      for (const c of G.COLORS) {
+        const seat = room.seats[c];
+        if (!seat || game.ready[c]) continue;
+        try {
+          const cells = await store.getDefaultLayout(seat.userId);
+          if (cells) defaults[c] = cells;
+        } catch (e) {
+          console.error('Could not read a default layout:', e.message);
+        }
+      }
+      if (room.game !== game) return; // a rematch replaced the game while we waited
+      if (G.setupTimeout(game, Date.now(), defaults)) return broadcast(room);
+    }
+    schedule(room);
+  }
+
+  // Puts the player's default layout on the board, if they have one and have not placed anything yet.
+  async function applyDefault(room, color) {
+    const game = room.game;
+    const seat = room.seats[color];
+    const open = () => room.game === game && room.seats[color] === seat && game.phase === 'setup'
+      && !game.ready[color] && !game.units.some((u) => u.color === color && u.pos);
+    if (!seat || !open()) return;
+    let cells;
+    try {
+      cells = await store.getDefaultLayout(seat.userId);
+    } catch (e) {
+      console.error('Could not read a default layout:', e.message);
+      return;
+    }
+    if (!cells || !open()) return; // the player (or a rematch) moved on while we read the store
+    if (G.setupApply(game, color, cells).ok) broadcast(room);
   }
 
   // The state one player is allowed to see. Enemy ranks are never included while the game is on.
@@ -248,7 +287,7 @@ function createServer({ store, env = {}, limits } = {}) {
       myFlagPending: g.pendingFlag === color,
       lastMove: g.lastMove,
       quietPlies: g.quietPlies,
-      timeControl: TIME_CONTROLS[room.tc].label,
+      timeControl: tcs[room.tc].label,
       clock: G.clockView(g, now),
       setupLeft: g.phase === 'setup' && g.setup && g.setup.deadline !== null ? Math.max(0, g.setup.deadline - now) : null,
       drawOffer: g.drawOffer,
@@ -349,6 +388,7 @@ function createServer({ store, env = {}, limits } = {}) {
       const user = socket.data.user;
       room = r;
       color = c;
+      const fresh = !room.seats[c];
       const seat = room.seats[c] || (room.seats[c] = { userId: user.id });
       seat.username = user.username;
       seat.guest = user.guest;
@@ -357,11 +397,12 @@ function createServer({ store, env = {}, limits } = {}) {
       if (room.seats.blue && room.seats.red) G.startSetupTimer(room.game); // both commanders present
       socket.emit('joined', { code: room.code, color: c });
       broadcast(room);
+      if (fresh) applyDefault(room, c).catch((e) => console.error('Default layout failed:', e.message));
     }
 
     socket.on('create', handle(async ({ timeControl }) => {
       if (!(await stillSignedIn(socket))) return;
-      const tc = Object.hasOwn(TIME_CONTROLS, timeControl) ? timeControl : DEFAULT_TC;
+      const tc = Object.hasOwn(tcs, timeControl) ? timeControl : DEFAULT_TC;
       attach(createRoom(tc), 'blue');
     }));
 
@@ -412,11 +453,12 @@ function createServer({ store, env = {}, limits } = {}) {
       if (room.game.phase !== 'over') return { ok: false, error: 'Finish this game first.' };
       room.rematch[color] = true;
       if (room.rematch.blue && room.rematch.red) {
-        room.game = G.createGame(G.opponent(room.game.firstTurn), TIME_CONTROLS[room.tc]); // alternate who moves first
+        room.game = G.createGame(G.opponent(room.game.firstTurn), tcs[room.tc]); // alternate who moves first
         G.startSetupTimer(room.game);
         room.rematch = { blue: false, red: false };
         room.log = [];
         room.eventsSeen = 0;
+        for (const c of G.COLORS) applyDefault(room, c).catch((e) => console.error('Default layout failed:', e.message));
       }
       return { ok: true };
     }));
@@ -428,6 +470,48 @@ function createServer({ store, env = {}, limits } = {}) {
       if (room.chat.length > CHAT_LIMIT) room.chat.shift();
       return { ok: true };
     }));
+
+    // ---- saved layouts: the session is re-checked, the store validates, the reply is the full list ----
+    async function sendLayouts() {
+      socket.emit('layouts', await store.listLayouts(socket.data.user.id));
+    }
+
+    function layoutAct(fn) {
+      return handle(async (payload) => {
+        if (!(await stillSignedIn(socket))) return;
+        const res = await fn(payload, socket.data.user.id);
+        if (res && res.ok === false) return fail(res.error);
+        await sendLayouts();
+      });
+    }
+
+    const layoutId = (v) => (v === null || v === undefined ? null : String(v));
+
+    // The layout is read from the server's own board, never from anything the client sends.
+    socket.on('layouts:save', layoutAct(async ({ name, replaceId }, userId) => {
+      if (!room || !color) return { ok: false, error: 'Join a game first.' };
+      if (room.game.phase !== 'setup') return { ok: false, error: 'You can only save a layout during setup.' };
+      const cells = G.layoutFromState(room.game, color);
+      if (!cells) return { ok: false, error: 'Place all 21 pieces before saving a layout.' };
+      return store.saveLayout(userId, { name: String(name ?? ''), cells, replaceId: layoutId(replaceId) ?? undefined });
+    }));
+
+    socket.on('layouts:load', layoutAct(async ({ id }, userId) => {
+      if (!room || !color) return { ok: false, error: 'Join a game first.' };
+      const layout = (await store.listLayouts(userId)).find((l) => l.id === layoutId(id));
+      if (!layout) return { ok: false, error: 'Layout not found.' };
+      const res = G.setupApply(room.game, color, layout.cells); // refuses unless in setup and not ready
+      if (res.ok) broadcast(room);
+      return res;
+    }));
+
+    socket.on('layouts:rename', layoutAct(({ id, name }, userId) => store.renameLayout(userId, layoutId(id), String(name ?? ''))));
+    socket.on('layouts:delete', layoutAct(({ id }, userId) => store.deleteLayout(userId, layoutId(id))));
+    socket.on('layouts:default', layoutAct(({ id }, userId) => store.setDefaultLayout(userId, layoutId(id))));
+
+    if (socket.data.user) {
+      sendLayouts().catch((e) => console.error('Could not read layouts:', e.message));
+    }
 
     socket.on('disconnect', () => {
       if (!room || !color) return;
