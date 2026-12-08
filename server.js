@@ -4,11 +4,24 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const G = require('./game');
+const { createStore } = require('./store');
 
 const PORT = process.env.PORT || 3000;
 const ROOM_IDLE_MS = 2 * 60 * 60 * 1000; // rooms with nobody online are removed after 2 hours
 const LOG_LIMIT = 60;
 const CHAT_LIMIT = 50;
+
+const MIN = 60 * 1000;
+// Chess-style clocks: base time each plus an increment per move, and a deployment time limit.
+const TIME_CONTROLS = {
+  blitz: { label: 'Blitz · 5 min + 3 s', clock: { base: 5 * MIN, inc: 3000 }, setupMs: 90 * 1000 },
+  standard: { label: 'Standard · 10 min + 5 s', clock: { base: 10 * MIN, inc: 5000 }, setupMs: 120 * 1000 },
+  long: { label: 'Long · 20 min + 10 s', clock: { base: 20 * MIN, inc: 10000 }, setupMs: 180 * 1000 },
+  none: { label: 'No clock', clock: null, setupMs: null }
+};
+const DEFAULT_TC = 'standard';
+
+const store = createStore();
 
 const app = express();
 const server = http.createServer(app);
@@ -17,6 +30,32 @@ const io = new Server(server);
 app.set('query parser', 'simple'); // avoid the qs parser; the app reads no query strings server-side
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/healthz', (req, res) => res.send('ok'));
+
+app.get('/api/leaderboard', async (req, res) => {
+  try {
+    res.json({ players: await store.top(100), storage: store.kind });
+  } catch (e) {
+    console.error('Leaderboard read failed:', e.message);
+    res.status(503).json({ error: 'Leaderboard unavailable' });
+  }
+});
+
+// The "who beats whom" chart is derived from the rules engine, so it can never disagree with it.
+app.get('/api/rules', (req, res) => {
+  const result = {};
+  for (const a of G.PIECE_TYPES) {
+    result[a] = { beats: [], losesTo: [], ties: [] };
+    for (const d of G.PIECE_TYPES) {
+      const r = G.resolveChallenge(a, d);
+      result[a][r === 'attacker' ? 'beats' : r === 'defender' ? 'losesTo' : 'ties'].push(d);
+    }
+  }
+  res.json({ order: G.PIECE_TYPES, pieces: G.PIECES, attacking: result });
+});
+
+app.get('/api/time-controls', (req, res) => {
+  res.json({ default: DEFAULT_TC, options: Object.entries(TIME_CONTROLS).map(([id, t]) => ({ id, label: t.label })) });
+});
 
 /** code -> { code, seats: {blue, red}, game, score, rematch, log, chat, lastActive } */
 const rooms = new Map();
@@ -30,16 +69,18 @@ function newRoomCode() {
   return code;
 }
 
-function createRoom() {
+function createRoom(tc) {
   const room = {
     code: newRoomCode(),
+    tc,
     seats: { blue: null, red: null },
-    game: G.createGame(Math.random() < 0.5 ? 'blue' : 'red'),
+    game: G.createGame(Math.random() < 0.5 ? 'blue' : 'red', TIME_CONTROLS[tc]),
     score: { blue: 0, red: 0, draw: 0 },
     rematch: { blue: false, red: false },
     log: [], // { text: {blue, red} } built from game events
     chat: [],
     eventsSeen: 0,
+    timer: null, // fires when a clock or the setup timer runs out
     lastActive: Date.now()
   };
   rooms.set(room.code, room);
@@ -57,7 +98,8 @@ const REASONS = {
   resigned: 'the opponent resigned',
   no_moves: 'the opponent had no legal move',
   no_progress: '50 moves each without a challenge',
-  agreed: 'agreed by both players'
+  agreed: 'agreed by both players',
+  timeout: 'the opponent ran out of time'
 };
 
 // Turns one game event into the text each player is allowed to see.
@@ -95,6 +137,12 @@ function describe(event, room) {
         [event.color]: 'Your Flag reached the far side next to an enemy. Survive one more turn to win!',
         [G.opponent(event.color)]: '⚠ An enemy piece reached your back row. If it is the Flag, it wins after your turn unless you challenge it.'
       };
+    case 'setupTimeout': {
+      const who = event.colors.map(name).join(' and ');
+      const text = both(`Setup time is up: ${who}'s remaining pieces were placed at random.`);
+      for (const c of event.colors) text[c] = 'Setup time is up: your remaining pieces were placed at random.';
+      return text;
+    }
     case 'drawOffer':
       return both(`${name(event.color)} offered a draw.`);
     case 'drawDeclined':
@@ -113,13 +161,41 @@ function syncLog(room) {
     const ev = events[room.eventsSeen];
     const text = describe(ev, room);
     if (text) room.log.push(text);
-    if (ev.kind === 'over') room.score[ev.winner] += 1;
+    if (ev.kind === 'over') {
+      room.score[ev.winner] += 1;
+      recordResult(room, ev.winner);
+    }
   }
   if (room.log.length > LOG_LIMIT) room.log.splice(0, room.log.length - LOG_LIMIT);
 }
 
+// Adds a finished game to the all-time leaderboard. Games that never got past setup don't count.
+function recordResult(room, winner) {
+  if (!room.game.started) return;
+  const result = { blue: room.seats.blue?.name, red: room.seats.red?.name, winner };
+  store.record(result)
+    .then((counted) => { if (counted) io.emit('leaderboardChanged'); })
+    .catch((e) => console.error('Could not save the result to the leaderboard:', e.message));
+}
+
+// Wakes the room up when the player to move, or setup, runs out of time.
+function schedule(room) {
+  clearTimeout(room.timer);
+  room.timer = null;
+  const g = room.game;
+  let at = null;
+  if (g.phase === 'playing' && g.clock) at = g.clock.since + g.clock.remaining[g.turn];
+  else if (g.phase === 'setup' && g.setup && g.setup.deadline !== null) at = g.setup.deadline;
+  if (at === null) return;
+  room.timer = setTimeout(() => {
+    const now = Date.now();
+    if (G.checkClock(room.game, now) || G.setupTimeout(room.game, now)) broadcast(room);
+    else schedule(room);
+  }, Math.max(0, at - Date.now()) + 25);
+}
+
 // The state one player is allowed to see. Enemy ranks are never included while the game is on.
-function viewFor(room, color) {
+function viewFor(room, color, now = Date.now()) {
   const g = room.game;
   const over = g.phase === 'over';
   const units = [];
@@ -145,6 +221,9 @@ function viewFor(room, color) {
     myFlagPending: g.pendingFlag === color,
     lastMove: g.lastMove,
     quietPlies: g.quietPlies,
+    timeControl: TIME_CONTROLS[room.tc].label,
+    clock: G.clockView(g, now),
+    setupLeft: g.phase === 'setup' && g.setup && g.setup.deadline !== null ? Math.max(0, g.setup.deadline - now) : null,
     drawOffer: g.drawOffer,
     rematch: room.rematch,
     score: room.score,
@@ -155,6 +234,7 @@ function viewFor(room, color) {
 
 function broadcast(room) {
   syncLog(room);
+  schedule(room);
   room.lastActive = Date.now();
   for (const color of G.COLORS) {
     const seat = room.seats[color];
@@ -179,13 +259,16 @@ io.on('connection', (socket) => {
     const seat = room.seats[c] || (room.seats[c] = { token, name: name || cap(c) });
     seat.socketId = socket.id;
     seat.online = true;
+    if (room.seats.blue && room.seats.red) G.startSetupTimer(room.game); // both commanders present
     socket.emit('joined', { code: room.code, color: c, token: seat.token });
     broadcast(room);
   }
 
-  socket.on('create', ({ name } = {}) => {
-    const r = createRoom();
-    attach(r, 'blue', crypto.randomUUID(), cleanName(name));
+  socket.on('create', ({ name, timeControl } = {}) => {
+    name = cleanName(name);
+    if (!name) return fail('Enter your callsign first: it is your name on the leaderboard.');
+    const tc = Object.hasOwn(TIME_CONTROLS, timeControl) ? timeControl : DEFAULT_TC;
+    attach(createRoom(tc), 'blue', crypto.randomUUID(), name);
   });
 
   socket.on('join', ({ code, token, name } = {}) => {
@@ -199,7 +282,10 @@ io.on('connection', (socket) => {
       const seat = r.seats[mineSeat];
       const elsewhere = seat.socketId && seat.socketId !== socket.id;
       // Same browser, second tab (e.g. testing alone): take the empty seat instead of stealing this one.
-      if (elsewhere && free) return attach(r, free, crypto.randomUUID(), name);
+      if (elsewhere && free) {
+        if (!name) return fail('Enter your callsign first: it is your name on the leaderboard.');
+        return attach(r, free, crypto.randomUUID(), name);
+      }
       if (elsewhere) {
         io.to(seat.socketId).emit('problem', 'This game was opened in another tab.');
         io.sockets.sockets.get(seat.socketId)?.disconnect(true);
@@ -207,6 +293,7 @@ io.on('connection', (socket) => {
       return attach(r, mineSeat, token, name);
     }
     if (!free) return fail('That game already has two players.');
+    if (!name) return fail('Enter your callsign first: it is your name on the leaderboard.');
     attach(r, free, crypto.randomUUID(), name);
   });
 
@@ -234,7 +321,8 @@ io.on('connection', (socket) => {
     if (room.game.phase !== 'over') return { ok: false, error: 'Finish this game first.' };
     room.rematch[color] = true;
     if (room.rematch.blue && room.rematch.red) {
-      room.game = G.createGame(G.opponent(room.game.firstTurn)); // alternate who moves first
+      room.game = G.createGame(G.opponent(room.game.firstTurn), TIME_CONTROLS[room.tc]); // alternate who moves first
+      G.startSetupTimer(room.game);
       room.rematch = { blue: false, red: false };
       room.log = [];
       room.eventsSeen = 0;
@@ -265,10 +353,17 @@ setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms) {
     const anyoneOnline = G.COLORS.some((c) => room.seats[c]?.online);
-    if (!anyoneOnline && now - room.lastActive > ROOM_IDLE_MS) rooms.delete(code);
+    if (!anyoneOnline && now - room.lastActive > ROOM_IDLE_MS) {
+      clearTimeout(room.timer);
+      rooms.delete(code);
+    }
   }
 }, 10 * 60 * 1000).unref();
 
-server.listen(PORT, () => {
-  console.log(`Generals Online listening on http://localhost:${PORT}`);
-});
+store.init()
+  .catch((e) => console.error(`Leaderboard storage (${store.kind}) failed to start:`, e.message))
+  .finally(() => {
+    server.listen(PORT, () => {
+      console.log(`Generals Online listening on http://localhost:${PORT} (leaderboard: ${store.kind})`);
+    });
+  });

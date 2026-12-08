@@ -157,3 +157,94 @@ test('resign and draw offers', () => {
   G.resign(t, 'red');
   assert.equal(t.winner, 'blue');
 });
+
+// ---------- clocks (R2.2) and setup timer (R1.1/R1.2) ----------
+
+const TC = { clock: { base: 60000, inc: 2000 }, setupMs: 30000 };
+
+function clockedGame(now = 1000) {
+  const s = G.createGame('blue', TC);
+  G.setupRandomize(s, 'blue');
+  G.setupRandomize(s, 'red');
+  G.setReady(s, 'blue', true, now);
+  G.setReady(s, 'red', true, now);
+  return s;
+}
+
+function firstLegalMove(s, color) {
+  for (const u of s.units.filter((x) => x.color === color && x.pos)) {
+    for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const to = [u.pos[0] + dr, u.pos[1] + dc];
+      if (!G.moveError(s, color, u.pos, to)) return [u.pos, to];
+    }
+  }
+  return null;
+}
+
+test('a game without a time control has no clock', () => {
+  const s = G.createGame('blue');
+  assert.equal(s.clock, null);
+  assert.equal(G.clockView(s, 0), null);
+  assert.equal(G.checkClock(s, 1e12), false);
+});
+
+test('the clock starts with play, charges the mover and adds the increment', () => {
+  const s = clockedGame(1000);
+  assert.equal(s.phase, 'playing');
+  assert.equal(s.clock.since, 1000);
+  const [from, to] = firstLegalMove(s, 'blue');
+  assert.ok(G.move(s, 'blue', from, to, 11000).ok); // blue thought for 10 s
+  assert.equal(s.clock.remaining.blue, 60000 - 10000 + 2000);
+  assert.equal(s.clock.remaining.red, 60000);
+  const view = G.clockView(s, 15000);
+  assert.equal(view.running, 'red');
+  assert.equal(view.remaining.red, 56000);
+  assert.equal(view.remaining.blue, 52000);
+});
+
+test('running out of time loses the game', () => {
+  const s = clockedGame(0);
+  assert.equal(G.checkClock(s, 59999), false);
+  assert.equal(G.checkClock(s, 60000), true);
+  assert.equal(s.phase, 'over');
+  assert.equal(s.winner, 'red');
+  assert.equal(s.reason, 'timeout');
+  assert.equal(s.clock.remaining.blue, 0);
+});
+
+test('a move sent after the flag fell does not count', () => {
+  const s = clockedGame(0);
+  const [from, to] = firstLegalMove(s, 'blue');
+  const res = G.move(s, 'blue', from, to, 70000);
+  assert.ok(res.ok);
+  assert.equal(s.winner, 'red');
+  assert.equal(s.reason, 'timeout');
+  assert.equal(s.plies, 0);
+});
+
+test('setup timer: starts once, then deploys and readies whoever is late', () => {
+  const s = G.createGame('blue', TC);
+  assert.equal(G.setupTimeout(s, 1e9), false); // not started yet
+  G.startSetupTimer(s, 1000);
+  G.startSetupTimer(s, 5000); // a second call does not restart it
+  assert.equal(s.setup.deadline, 31000);
+  G.setupRandomize(s, 'blue');
+  G.setReady(s, 'blue', true, 2000);
+  const red = s.units.find((u) => u.color === 'red');
+  G.setupPlace(s, 'red', red.id, [7, 0]); // red placed one piece only
+  assert.equal(G.setupTimeout(s, 30999), false);
+  assert.equal(G.setupTimeout(s, 31000), true);
+  assert.equal(s.phase, 'playing');
+  assert.deepEqual(red.pos, [7, 0]); // pieces already placed stay where they were
+  assert.ok(s.units.every((u) => u.pos && G.SETUP_ROWS[u.color].includes(u.pos[0])));
+  assert.equal(s.clock.since, 31000);
+  assert.ok(s.events.some((e) => e.kind === 'setupTimeout' && e.colors.join() === 'red'));
+});
+
+test('started is set only once play begins', () => {
+  const s = G.createGame('blue', TC);
+  assert.equal(s.started, false);
+  G.resign(s, 'blue');
+  assert.equal(s.started, false);
+  assert.equal(clockedGame().started, true);
+});

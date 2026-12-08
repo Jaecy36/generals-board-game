@@ -5,9 +5,13 @@ player can't see. Move, challenge, bluff, and capture the enemy Flag.
 
 ## Play with friends
 
-1. One player opens the site, types a name and clicks **Create game**.
-2. Click **Copy invite link** and send it to your friend. They open it, type a name and click **Join**.
+1. One player opens the site, types a callsign, picks a time control and clicks **Create game**.
+2. Click **Copy invite link** and send it to your friend. They open it, type a callsign and click **Join**.
 3. Both set up their armies (or click **Random setup**) and click **Ready**.
+
+Your callsign is your name on the all-time **leaderboard** (header button, and the Hall of fame in the lobby), so use
+the same one every time. The **Who beats whom** chart beside the board shows what every rank beats; hover a rank or
+select one of your pieces to highlight what it beats (green) and what beats it (red).
 
 If you refresh or lose connection, open the same link again and you get your seat back. After a game, click **Rematch**:
 the score carries over and the first move alternates.
@@ -49,6 +53,23 @@ game ends, so they can't be seen with the browser's developer tools.
 - You can't make a move that repeats the same position a third time. Pick a different move.
 - Draw by agreement: one player offers, the other accepts.
 
+**Clocks:** the player who creates the game picks a time control:
+
+| Time control | Clock each | Added per move | Setup time |
+|---|---|---|---|
+| Blitz | 5 min | 3 s | 90 s |
+| Standard (default) | 10 min | 5 s | 2 min |
+| Long | 20 min | 10 s | 3 min |
+| No clock | none | none | none |
+
+Your clock runs only on your turn. If it reaches zero you lose, even if a move was on its way. The clock keeps running
+if you disconnect. The setup timer starts once both players are in; when it runs out, anyone not ready gets their
+remaining pieces placed at random and is made ready. A rematch keeps the same time control.
+
+**Leaderboard:** every finished game counts for both callsigns (case doesn't matter): win 3 points, draw 1, loss 0.
+Ranking is by points, then wins, then fewest losses. It also shows win rate and the current and best win streak.
+Games that end during setup don't count, and neither does a game where both players use the same callsign.
+
 ## Run it locally
 
 ```
@@ -58,7 +79,10 @@ npm start
 
 Then open http://localhost:3000. To try both sides yourself, open the invite link in a second tab.
 
-Run the rules tests with `npm test`.
+Run the tests with `npm test`.
+
+Locally, the leaderboard is saved to `data/leaderboard.json` (ignored by git; set `DATA_DIR` to put it elsewhere).
+Set `DATABASE_URL` to a Postgres connection string to use a database instead.
 
 ## Put it online (free)
 
@@ -67,16 +91,22 @@ The server keeps games in memory and uses WebSockets, so it needs a Node host ra
 
 1. Push this repo to GitHub.
 2. On Render: **New → Blueprint**, choose this repository. It reads `render.yaml` and deploys it.
-3. Share the `https://….onrender.com` address with your friends.
+3. For a leaderboard that lasts, create a free Postgres database (for example on [Neon](https://neon.tech)), copy its
+   connection string, and paste it into the service's `DATABASE_URL` environment variable on Render. The `players`
+   table is created automatically.
+4. Share the `https://….onrender.com` address with your friends.
 
 On the free plan the server sleeps after about 15 minutes with no visitors. The first visit after that takes
-up to a minute to load, and any unfinished games are lost when it sleeps or redeploys.
+up to a minute to load, and any unfinished games are lost when it sleeps or redeploys. Render's free disk is also
+wiped then, which is why the leaderboard needs `DATABASE_URL`; without it the leaderboard starts empty after each restart.
 
 ## Code layout
 
 | File | What it does |
 |---|---|
-| `game.js` | The rules engine: setup, moves, challenges, win and draw rules. It has no networking. |
-| `server.js` | Express and Socket.io: rooms, seats, rejoining, and building each player's view (with enemy ranks hidden). |
+| `game.js` | The rules engine: setup, moves, challenges, win and draw rules, clocks and the setup timer. It has no networking. |
+| `server.js` | Express and Socket.io: rooms, seats, rejoining, time controls and timers, and building each player's view (with enemy ranks hidden). Also serves `/api/leaderboard` and `/api/rules` (the "who beats whom" chart, computed from `game.js`). |
+| `store.js` | The all-time leaderboard: a JSON file locally, or Postgres when `DATABASE_URL` is set. |
 | `public/` | The browser client: lobby, board, setup tray, log and chat. `fx.js` does the animations and particles; `sound.js` synthesises the sound effects. |
-| `test/game.test.js` | Unit tests for the rules (`npm test`). |
+| `test/game.test.js` | Unit tests for the rules and clocks (`npm test`). |
+| `test/store.test.js` | Leaderboard tests for the file store and for Postgres (via the in-memory `pg-mem`). |
