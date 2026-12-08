@@ -60,20 +60,24 @@ function accountRoutes(store, { loginLimiter, signupLimiter }) {
   }
 
   // Creates an account (with a password) or a guest (without one). Counts against the sign-up limit.
+  // Validation is synchronous; the attempt is counted before the first await so parallel requests
+  // can't all slip past the limit, and taken back if the name turns out to be taken.
   async function createUser(req, res, password) {
     const wait = signupLimiter.retryAfter(req.ip);
     if (wait) return tooMany(res, wait);
     const name = A.cleanUsername(body(req).username);
     if (name.error) return res.status(400).json({ error: name.error });
-    let passwordHash = null;
     if (password !== undefined) {
       const problem = A.checkPassword(password);
       if (problem) return res.status(400).json({ error: problem });
-      passwordHash = await A.hashPassword(password);
     }
-    const user = await store.createUser({ username: name.username, passwordHash });
-    if (!user) return res.status(409).json({ error: 'That username is taken.' });
     signupLimiter.hit(req.ip);
+    const passwordHash = password !== undefined ? await A.hashPassword(password) : null;
+    const user = await store.createUser({ username: name.username, passwordHash });
+    if (!user) {
+      signupLimiter.undo(req.ip);
+      return res.status(409).json({ error: 'That username is taken.' });
+    }
     return signIn(req, res, user);
   }
 
@@ -93,16 +97,17 @@ function accountRoutes(store, { loginLimiter, signupLimiter }) {
     const nameKey = `user:${A.usernameKey(raw)}`;
     const wait = Math.max(loginLimiter.retryAfter(ipKey), loginLimiter.retryAfter(nameKey));
     if (wait) return tooMany(res, wait);
+    // Count the attempt as a failure before the first await, so parallel guesses can't all pass the
+    // check above; a success takes it back.
+    loginLimiter.hit(ipKey);
+    loginLimiter.hit(nameKey);
 
     const user = raw && raw.length <= 20 ? await store.getUserByName(raw) : null;
     const pwOk = typeof password === 'string' && password.length <= 200;
     const stored = user && user.passwordHash;
     const match = await A.verifyPassword(pwOk ? password : '', stored || (await getDummyHash()));
-    if (!match || !stored || !pwOk) {
-      loginLimiter.hit(ipKey);
-      loginLimiter.hit(nameKey);
-      return res.status(401).json({ error: WRONG });
-    }
+    if (!match || !stored || !pwOk) return res.status(401).json({ error: WRONG });
+    loginLimiter.undo(ipKey);
     loginLimiter.reset(nameKey);
     return signIn(req, res, user);
   }));

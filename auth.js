@@ -110,6 +110,13 @@ class RateLimiter {
     if (arr.length < this.limit) return 0;
     return Math.max(1, arr[arr.length - this.limit] + this.windowMs - now);
   }
+  // Takes back the most recent hit (an attempt counted up front that turned out not to count).
+  undo(key) {
+    const arr = this.hits.get(key);
+    if (!arr) return;
+    arr.pop();
+    if (!arr.length) this.hits.delete(key);
+  }
   reset(key) {
     this.hits.delete(key);
   }

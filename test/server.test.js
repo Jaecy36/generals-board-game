@@ -195,6 +195,70 @@ test('sign-up limit', async () => {
   }
 });
 
+test('parallel wrong logins cannot get past the limit', async () => {
+  const r = await startServer(); // the real limits
+  try {
+    await r.post('/api/auth/register', { username: 'Rush', password: 'password1' });
+    const all = await Promise.all(Array.from({ length: 20 }, (_, i) =>
+      r.post('/api/auth/login', { username: 'Rush', password: `wrong-${i}-pw` })));
+    const counts = { 401: 0, 429: 0 };
+    for (const res of all) counts[res.status] = (counts[res.status] || 0) + 1;
+    assert.ok(counts[401] <= 10, `at most 10 guesses checked, got ${counts[401]}`);
+    assert.equal(counts[401] + counts[429], 20);
+    // Still locked out with the right password.
+    assert.equal((await r.post('/api/auth/login', { username: 'Rush', password: 'password1' })).status, 429);
+  } finally {
+    await r.close();
+  }
+});
+
+test('parallel sign-ups cannot get past the limit', async () => {
+  const r = await startServer();
+  try {
+    const all = await Promise.all(Array.from({ length: 20 }, (_, i) =>
+      r.post('/api/auth/guest', { username: `Rush${i}` })));
+    const ok = all.filter((res) => res.status === 200).length;
+    assert.equal(ok, 10);
+    assert.ok(all.every((res) => res.status === 200 || res.status === 429));
+  } finally {
+    await r.close();
+  }
+});
+
+test('a taken name does not count against the sign-up limit', async () => {
+  const r = await startServer();
+  try {
+    assert.equal((await r.post('/api/auth/guest', { username: 'Taken' })).status, 200);
+    for (let i = 0; i < 12; i++) assert.equal((await r.post('/api/auth/guest', { username: 'taken' })).status, 409);
+    assert.equal((await r.post('/api/auth/guest', { username: 'Fresh' })).status, 200);
+  } finally {
+    await r.close();
+  }
+});
+
+test('malformed socket payloads do not crash the server', async () => {
+  const anon = await h.connect(null);
+  for (const bad of [null, 5]) {
+    anon.emit('create', bad);
+    assert.equal(await next(anon, 'problem'), 'Sign in or play as a guest first.');
+    anon.emit('join', bad);
+    assert.equal(await next(anon, 'problem'), 'Sign in or play as a guest first.');
+  }
+  const a = await h.connect(alexCookie);
+  a.emit('join', null);
+  assert.equal(await next(a, 'problem'), 'No game with that code. Check it or create a new game.');
+  a.emit('join', 7);
+  assert.equal(await next(a, 'problem'), 'No game with that code. Check it or create a new game.');
+  a.emit('randomize', null);
+  assert.equal(await next(a, 'problem'), 'Join a game first.');
+  a.emit('create', null);
+  assert.equal((await next(a, 'joined')).color, 'blue');
+  a.emit('place', 3);
+  assert.equal(await next(a, 'problem'), 'Bad square.');
+  // The server is still up.
+  assert.equal((await h.get('/api/auth/me', alexCookie)).status, 200);
+});
+
 test('signed-out socket cannot play', async () => {
   const s = await h.connect(null);
   s.emit('create', { timeControl: 'none' });

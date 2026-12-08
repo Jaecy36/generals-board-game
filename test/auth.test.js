@@ -53,4 +53,9 @@ test('RateLimiter', () => {
   assert.ok(r.retryAfter('k', 2002) > 0);
   r.reset('k');
   assert.strictEqual(r.retryAfter('k', 2002), 0);
+  r.hit('k', 3000); r.hit('k', 3001);
+  r.undo('k');
+  assert.strictEqual(r.retryAfter('k', 3002), 0);
+  r.undo('k'); r.undo('k'); r.undo('missing');
+  assert.strictEqual(r.retryAfter('k', 3002), 0);
 });

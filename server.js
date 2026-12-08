@@ -274,9 +274,9 @@ function createServer({ store, env = {}, limits } = {}) {
     try {
       const found = await userFromCookie(store, socket.request.headers.cookie);
       if (found) {
-        await renewIfDue(store, found);
         socket.data.user = found.user;
         socket.data.tokenHash = found.tokenHash;
+        await renewIfDue(store, found);
       }
     } catch (e) {
       console.error('Could not read the session for a socket:', e.message);
@@ -320,6 +320,19 @@ function createServer({ store, env = {}, limits } = {}) {
       socket.emit('problem', message);
     }
 
+    // Every socket handler goes through here: the payload is normalised (clients can send anything,
+    // including null or a number) and errors are caught, so one bad message can never crash the server.
+    function handle(fn) {
+      return async (payload) => {
+        try {
+          await fn(payload && typeof payload === 'object' ? payload : {});
+        } catch (e) {
+          console.error('Socket handler failed:', e.message);
+          fail('Something went wrong. Try again.');
+        }
+      };
+    }
+
     // Leaves the seat this socket held in another room, so two rooms never send it state.
     function leaveCurrent(nextRoom, nextColor) {
       if (!room || (room === nextRoom && color === nextColor)) return;
@@ -346,13 +359,13 @@ function createServer({ store, env = {}, limits } = {}) {
       broadcast(room);
     }
 
-    socket.on('create', async ({ timeControl } = {}) => {
+    socket.on('create', handle(async ({ timeControl }) => {
       if (!(await stillSignedIn(socket))) return;
       const tc = Object.hasOwn(TIME_CONTROLS, timeControl) ? timeControl : DEFAULT_TC;
       attach(createRoom(tc), 'blue');
-    });
+    }));
 
-    socket.on('join', async ({ code, rejoinOnly } = {}) => {
+    socket.on('join', handle(async ({ code, rejoinOnly }) => {
       if (!(await stillSignedIn(socket))) return;
       const r = rooms.get(String(code || '').trim().toUpperCase());
       if (!r) return fail('No game with that code. Check it or create a new game.');
@@ -371,18 +384,18 @@ function createServer({ store, env = {}, limits } = {}) {
       const free = G.COLORS.find((c) => !r.seats[c]);
       if (!free) return fail('That game already has two players.');
       attach(r, free);
-    });
+    }));
 
     // Every game action goes through here: the session is re-checked, the engine validates the action,
     // then both players get a fresh view.
     function act(fn) {
-      return async (payload) => {
+      return handle(async (payload) => {
         if (!(await stillSignedIn(socket))) return;
         if (!room || !color) return fail('Join a game first.');
-        const res = fn(payload && typeof payload === 'object' ? payload : {});
+        const res = fn(payload);
         if (res && res.ok === false) return fail(res.error);
         broadcast(room);
-      };
+      });
     }
 
     socket.on('place', act(({ pieceId, to }) => (isSquare(to) ? G.setupPlace(room.game, color, String(pieceId), to) : { ok: false, error: 'Bad square.' })));
