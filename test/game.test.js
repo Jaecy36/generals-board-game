@@ -248,3 +248,98 @@ test('started is set only once play begins', () => {
   assert.equal(s.started, false);
   assert.equal(clockedGame().started, true);
 });
+
+// ---------- saved layouts ----------
+
+test('squareFor maps own view to board', () => {
+  assert.deepEqual(G.squareFor('blue', 0, 0), [0, 0]);
+  assert.deepEqual(G.squareFor('red', 0, 0), [7, 8]);
+  assert.deepEqual(G.squareFor('red', 2, 8), [5, 0]);
+});
+
+test('layout round trip for both colours', () => {
+  const s = G.createGame('blue', TC);
+  G.setupRandomize(s, 'blue');
+  const cells = G.layoutFromState(s, 'blue');
+  assert.equal(cells.length, 21);
+  const s2 = G.createGame('blue', TC);
+  assert.equal(G.setupApply(s2, 'red', cells).ok, true);
+  assert.deepEqual(G.layoutFromState(s2, 'red'), cells);
+  assert.ok(s2.units.filter((u) => u.color === 'red').every((u) => G.SETUP_ROWS.red.includes(u.pos[0])));
+});
+
+test('validateLayout rejects bad armies', () => {
+  const s = G.createGame('blue', TC);
+  G.setupRandomize(s, 'blue');
+  const good = () => G.layoutFromState(s, 'blue').map((c) => ({ ...c }));
+  assert.equal(G.validateLayout(good()), null);
+  assert.equal(typeof G.validateLayout(good().slice(1)), 'string');
+  const wrongCount = good();
+  wrongCount.find((c) => c.type === 'spy').type = 'private'; // 7 privates, 1 spy
+  assert.equal(typeof G.validateLayout(wrongCount), 'string');
+  const dup = good();
+  dup[1].row = dup[0].row;
+  dup[1].col = dup[0].col;
+  assert.equal(typeof G.validateLayout(dup), 'string');
+  const badRow = good();
+  badRow[0].row = 3;
+  assert.equal(typeof G.validateLayout(badRow), 'string');
+  const badCol = good();
+  badCol[0].col = 9;
+  assert.equal(typeof G.validateLayout(badCol), 'string');
+  const badType = good();
+  badType[0].type = 'dragon';
+  assert.equal(typeof G.validateLayout(badType), 'string');
+});
+
+test('layoutFromState is null with pieces unplaced', () => {
+  const s = G.createGame('blue', TC);
+  assert.equal(G.layoutFromState(s, 'blue'), null);
+  G.setupRandomize(s, 'blue');
+  G.setupRemove(s, 'blue', s.units.find((u) => u.color === 'blue').id);
+  assert.equal(G.layoutFromState(s, 'blue'), null);
+});
+
+test('setupApply refused when ready or playing', () => {
+  const s = G.createGame('blue', TC);
+  G.setupRandomize(s, 'blue');
+  const cells = G.layoutFromState(s, 'blue');
+  G.setReady(s, 'blue', true);
+  assert.equal(G.setupApply(s, 'blue', cells).ok, false);
+  G.setupRandomize(s, 'red');
+  G.setReady(s, 'red', true);
+  assert.equal(s.phase, 'playing');
+  assert.equal(G.setupApply(s, 'red', cells).ok, false);
+});
+
+test('setup timeout uses the default for free squares only', () => {
+  const src = G.createGame('blue', TC);
+  G.setupRandomize(src, 'blue');
+  const cells = G.layoutFromState(src, 'blue');
+  const s = G.createGame('blue', TC);
+  G.startSetupTimer(s, 1000);
+  const general = cells.find((c) => c.type === 'general5');
+  const flag = s.units.find((u) => u.color === 'blue' && u.type === 'flag');
+  G.setupPlace(s, 'blue', flag.id, G.squareFor('blue', general.row, general.col));
+  G.setupRandomize(s, 'red');
+  G.setReady(s, 'red', true, 2000);
+  assert.equal(G.setupTimeout(s, 31000, { blue: cells }), true);
+  assert.equal(s.phase, 'playing');
+  const taken = G.squareFor('blue', general.row, general.col);
+  assert.deepEqual(flag.pos, taken);
+  assert.notDeepEqual(s.units.find((u) => u.color === 'blue' && u.type === 'general5').pos, taken);
+  const blue = s.units.filter((u) => u.color === 'blue');
+  assert.ok(blue.every((u) => u.pos && G.SETUP_ROWS.blue.includes(u.pos[0])));
+  // Every default cell whose square was free and type still unplaced lands on its default square.
+  const onDefault = cells.filter((c) => {
+    const [r, col] = G.squareFor('blue', c.row, c.col);
+    const u = G.unitAt(s, r, col);
+    return u && u.type === c.type;
+  });
+  assert.ok(onDefault.length >= 19, `only ${onDefault.length} on default`);
+  const sq = (c) => G.squareFor('blue', c.row, c.col).join();
+  for (const c of cells.filter((c) => c.type !== 'flag' && c.type !== 'general5' && sq(c) !== taken.join())) {
+    if (c.type === 'private' || c.type === 'spy') continue; // same-type units are interchangeable
+    assert.equal(G.unitAt(s, ...G.squareFor('blue', c.row, c.col)).type, c.type);
+  }
+});

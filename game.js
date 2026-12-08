@@ -172,14 +172,70 @@ function startSetupTimer(state, now = Date.now()) {
   if (state.setup && state.phase === 'setup' && state.setup.deadline === null) state.setup.deadline = now + state.setup.ms;
 }
 
-// When setup time is up, anyone not ready gets their remaining pieces placed at random and is
-// made ready. Returns true if it changed the game.
-function setupTimeout(state, now = Date.now()) {
+// ---------- saved layouts ----------
+// A layout is 21 cells {type,row,col} in the player's own view: row 0 is their back row, 2 their
+// front row; col 0 is the leftmost column as they look at the board.
+
+// Board square for a cell in a colour's own view (red sees the board rotated half a turn).
+function squareFor(color, row, col) {
+  return color === 'blue' ? [row, col] : [ROWS - 1 - row, COLS - 1 - col];
+}
+
+// Error text if the cells are not a legal full army inside the setup zone, else null.
+function validateLayout(cells) {
+  if (!Array.isArray(cells) || cells.length !== 21) return 'A layout needs exactly 21 pieces.';
+  const counts = {};
+  const seen = new Set();
+  for (const cell of cells) {
+    if (!cell || !PIECES[cell.type]) return 'Unknown piece type.';
+    if (!Number.isInteger(cell.row) || cell.row < 0 || cell.row > 2) return 'Pieces must be on your first three rows.';
+    if (!Number.isInteger(cell.col) || cell.col < 0 || cell.col >= COLS) return 'A piece is off the board.';
+    const key = `${cell.row},${cell.col}`;
+    if (seen.has(key)) return 'Two pieces share a square.';
+    seen.add(key);
+    counts[cell.type] = (counts[cell.type] || 0) + 1;
+  }
+  for (const type of PIECE_TYPES) if (counts[type] !== PIECES[type].count) return 'The army must have the right pieces.';
+  return null;
+}
+
+// The colour's placement as cells (sorted by piece order, then row, col), or null if any piece is unplaced.
+function layoutFromState(state, color) {
+  const mine = state.units.filter((u) => u.color === color);
+  if (mine.some((u) => !u.pos)) return null;
+  const cells = mine.map((u) => {
+    const [row, col] = color === 'blue' ? u.pos : [ROWS - 1 - u.pos[0], COLS - 1 - u.pos[1]];
+    return { type: u.type, row, col };
+  });
+  const order = (t) => PIECE_TYPES.indexOf(t);
+  return cells.sort((a, b) => order(a.type) - order(b.type) || a.row - b.row || a.col - b.col);
+}
+
+// Replaces the colour's whole placement with a validated layout.
+function setupApply(state, color, cells) {
+  if (state.phase !== 'setup' || state.ready[color]) return err('Cannot change setup now.');
+  const problem = validateLayout(cells);
+  if (problem) return err(problem);
+  const mine = state.units.filter((u) => u.color === color);
+  mine.forEach((u) => { u.pos = null; });
+  for (const cell of cells) mine.find((u) => u.type === cell.type && !u.pos).pos = squareFor(color, cell.row, cell.col);
+  return { ok: true };
+}
+
+// When setup time is up, anyone not ready gets their remaining pieces placed (on their default
+// layout's free squares first, then at random) and is made ready. Returns true if it changed the game.
+function setupTimeout(state, now = Date.now(), defaults = {}) {
   if (!state.setup || state.phase !== 'setup' || state.setup.deadline === null || now < state.setup.deadline) return false;
   const late = COLORS.filter((c) => !state.ready[c]);
   if (!late.length) return false;
   state.events.push({ kind: 'setupTimeout', colors: late });
   for (const c of late) {
+    for (const cell of defaults[c] || []) {
+      const [r, col] = squareFor(c, cell.row, cell.col);
+      if (!inSetupZone(c, r, col) || unitAt(state, r, col)) continue;
+      const unit = state.units.find((u) => u.color === c && u.type === cell.type && !u.pos);
+      if (unit) unit.pos = [r, col];
+    }
     setupRandomize(state, c, false);
     setReady(state, c, true, now);
   }
@@ -393,6 +449,10 @@ module.exports = {
   setReady,
   startSetupTimer,
   setupTimeout,
+  squareFor,
+  validateLayout,
+  layoutFromState,
+  setupApply,
   checkClock,
   clockView,
   moveError,
