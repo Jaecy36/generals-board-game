@@ -131,6 +131,11 @@ const Sound = (() => {
       tone(t + 0.22, { freq: 440, type: 'triangle', dur: 0.5, vol: 0.1 });
     },
     chat(t) { tone(t, { freq: 1100, to: 1500, dur: 0.08, vol: 0.09 }); },
+    // clock running low: a dry wooden tick
+    tick(t) {
+      noise(t, { dur: 0.02, vol: 0.12, type: 'highpass', freq: 2500 });
+      tone(t, { freq: 1600, type: 'square', dur: 0.03, vol: 0.03, lowpass: 3000 });
+    },
     alert(t) {
       tone(t, { freq: 880, type: 'triangle', dur: 0.14, vol: 0.12 });
       tone(t + 0.16, { freq: 660, type: 'triangle', dur: 0.22, vol: 0.12 });

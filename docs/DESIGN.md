@@ -55,8 +55,22 @@ A dark field table under a lamp, with brass fittings and two armies of tiles.
 | Battle begins | Drum roll and a horn chord |
 | Victory / defeat / draw | Fanfare / descending minor phrase / neutral two-tone |
 | Chat, draw offer, flag threat, error | Pop, alert ding, alert ding, low buzz |
+| Your clock or the setup timer under 10 s | Dry tick once a second |
 
 There's a mute toggle in the header, and the setting is remembered. Audio starts on the first click, as browsers require.
+
+## Clocks, leaderboard and rank chart (v0.3)
+- **Clocks** sit at the outer end of each player chip, in tabular figures so the digits don't jitter. The running
+  clock gets a brass border; under 30 s it turns amber, under 10 s red with a slow pulse and tenths of a second;
+  a flagged clock is struck through. The time control and the setup countdown sit in the HUD between the game code
+  and the match-up.
+- **Who beats whom** sits in the left sidebar, beside the board, in every phase. Each row shows the piece image,
+  its name and a short "beats" summary in badge shorthand (e.g. `4★–PVT · FLAG`). Hovering a row, or selecting a
+  piece, lights it in brass, what it beats in green and what beats it in red; other rows dim. Green and red here mean
+  win and lose (as in the battle log), not teams. The chart is computed from the rules engine (`/api/rules`), so it
+  can't drift from the real rules. It folds away and remembers that.
+- **Leaderboard**: a "Hall of fame" card (top 10) in the lobby and a full table in a dialog from the header.
+  The top three ranks are gold, silver and bronze; your own row is tinted brass with a "you" tag.
 
 ## Code
 - `public/sound.js`: a small synth with `Sound.play(name)` and mute handling.

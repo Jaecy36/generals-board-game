@@ -28,6 +28,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z" /><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /><path class="mute" d="M16 9l5 6M21 9l-5 6" /></svg>
           <span class="sr-only">Sound</span>
         </button>
+        <button id="boardBtn" class="btn ghost" type="button">Leaderboard</button>
         <button id="rulesBtn" class="btn ghost" type="button">How to play</button>
       </div>
     </header>
@@ -40,12 +41,15 @@
       </div>
       <div class="lobby-row">
         <label for="nameInput">Callsign</label>
-        <input id="nameInput" type="text" maxlength="20" placeholder="e.g. Alex" autocomplete="nickname" />
+        <input id="nameInput" type="text" maxlength="20" placeholder="e.g. Alex" autocomplete="nickname" required />
+        <p class="hint">Your name on the all-time leaderboard. Use the same callsign every time to keep your record.</p>
       </div>
       <div class="lobby-actions">
         <div class="lobby-card">
           <h3>New game</h3>
           <p>Create a game and send the invite link to a friend.</p>
+          <label class="field-label" for="tcSelect">Time control</label>
+          <select id="tcSelect"></select>
           <button id="createBtn" class="btn primary" type="button">Create game</button>
         </div>
         <div class="lobby-card">
@@ -58,6 +62,13 @@
         </div>
       </div>
       <div id="lobbyStatus" class="status" role="status"></div>
+      <div class="lobby-card hall">
+        <div class="hall-head">
+          <h3>Hall of fame</h3>
+          <button id="hallMoreBtn" class="btn ghost small" type="button">Full leaderboard</button>
+        </div>
+        <div id="lobbyBoard" class="leaderboard"></div>
+      </div>
     </section>
 
     <!-- GAME -->
@@ -67,6 +78,11 @@
           <span class="eyebrow">Game code</span>
           <strong id="codeLabel"></strong>
           <button id="copyLinkBtn" class="btn ghost small" type="button">Copy invite link</button>
+        </div>
+        <div class="tc-info">
+          <span class="eyebrow">Time control</span>
+          <strong id="tcLabel"></strong>
+          <span id="setupClock" class="setup-clock hidden" role="timer"></span>
         </div>
         <div class="matchup" id="matchup">
           <div id="playerBlue" class="player blue"></div>
@@ -90,6 +106,11 @@
             <h3 class="panel-title">Your losses</h3>
             <div id="ownLost" class="lost-list"></div>
           </div>
+          <details id="rankPanel" class="panel rank-panel" open>
+            <summary class="panel-title">Who beats whom</summary>
+            <p id="rankFocus" class="rank-focus">Hover a rank, or select a piece, to see what it beats.</p>
+            <ol id="rankChart" class="rank-chart"></ol>
+          </details>
         </aside>
 
         <div id="boardWrapper" class="board-wrapper">
@@ -151,6 +172,8 @@
       <li><strong>Challenge.</strong> Move onto an enemy piece to challenge it. The higher rank wins and the loser is removed. Equal ranks are both removed. You only learn whether you won or lost, not what you fought.</li>
       <li><strong>Win</strong> by capturing the enemy Flag, or by moving your Flag to the opponent's back row. If an enemy piece is right beside it (not diagonally) when it arrives, it must survive one more turn.</li>
       <li><strong>Draws.</strong> 50 moves each without a challenge is a draw. You can't repeat the same position a third time. You can offer a draw or resign at any time.</li>
+      <li><strong>Clocks.</strong> The game creator picks a time control. Each player has a clock that runs only on their turn and gains a few seconds after every move; if yours reaches zero, you lose. Setup also has a time limit once both players are in: when it runs out, your remaining pieces are placed at random and you are made ready.</li>
+      <li><strong>Leaderboard.</strong> Every finished game counts toward the all-time leaderboard under your callsign: win 3 points, draw 1, loss 0. Games that end during setup don't count.</li>
     </ol>
     <h3>Who beats whom</h3>
     <table>
@@ -160,6 +183,14 @@
       <tr><td>Private</td><td>6</td><td>The Spy and the Flag</td></tr>
       <tr><td>Flag</td><td>1</td><td>Only the enemy Flag, when it attacks it</td></tr>
     </table>
+  </dialog>
+
+  <!-- LEADERBOARD -->
+  <dialog id="boardDialog" class="rules board-dialog">
+    <form method="dialog"><button class="btn ghost small close" type="submit">Close</button></form>
+    <h2>Leaderboard</h2>
+    <p class="hint">All-time record for every callsign. Win 3 points, draw 1, loss 0. Ties are split by wins, then fewest losses.</p>
+    <div id="fullBoard" class="leaderboard"></div>
   </dialog>
 
   <script src="/socket.io/socket.io.js"></script>

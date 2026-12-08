@@ -7,3 +7,8 @@ services:
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /healthz
+    envVars:
+      # Postgres connection string for the all-time leaderboard (e.g. a free Neon database).
+      # Render's free disk is wiped on every restart, so without this the leaderboard resets.
+      - key: DATABASE_URL
+        sync: false

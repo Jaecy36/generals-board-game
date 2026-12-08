@@ -41,6 +41,8 @@ let state = null;
 let selectedTray = null; // type of piece picked from the tray (setup)
 let selectedSquare = null; // [r, c] of own piece picked on the board
 let pendingJoin = null;
+let receivedAt = 0; // performance.now() when the latest state arrived; clocks count down from here
+let hoverRank = null; // rank row under the pointer in the "who beats whom" chart
 
 // ---------- sound toggle ----------
 
@@ -69,17 +71,32 @@ function lobbyStatus(text) {
   $('lobbyStatus').textContent = text;
 }
 
+function needName() {
+  lobbyStatus('Enter your callsign first: it is your name on the leaderboard.');
+  $('nameInput').focus();
+}
+
+// Time controls come from the server so the lobby always matches what it supports.
+fetch('/api/time-controls').then((r) => r.json()).then(({ default: def, options }) => {
+  const saved = localStorage.getItem('generals:tc');
+  for (const o of options) $('tcSelect').append(new Option(o.label, o.id));
+  $('tcSelect').value = options.some((o) => o.id === saved) ? saved : def;
+}).catch(() => {});
+$('tcSelect').addEventListener('change', () => localStorage.setItem('generals:tc', $('tcSelect').value));
+
 $('createBtn').addEventListener('click', () => {
+  if (!myName()) return needName();
   lobbyStatus('Creating game…');
-  socket.emit('create', { name: myName() });
+  socket.emit('create', { name: myName(), timeControl: $('tcSelect').value });
 });
 
 function joinCode(code) {
   code = String(code || '').trim().toUpperCase();
   if (!code) return lobbyStatus('Type the game code your friend sent you.');
+  const token = sessionStorage.getItem(tokenKey(code)) || localStorage.getItem(tokenKey(code));
+  if (!token && !myName()) return needName();
   pendingJoin = code;
   lobbyStatus(`Joining ${code}…`);
-  const token = sessionStorage.getItem(tokenKey(code)) || localStorage.getItem(tokenKey(code));
   socket.emit('join', { code, name: myName(), token });
 }
 
@@ -136,6 +153,146 @@ $('copyLinkBtn').addEventListener('click', async () => {
 $('leaveBtn').addEventListener('click', () => { location.href = location.pathname; });
 $('rulesBtn').addEventListener('click', () => $('rulesDialog').showModal());
 
+// ---------- leaderboard ----------
+
+function openLeaderboard() {
+  loadLeaderboard();
+  $('boardDialog').showModal();
+}
+$('boardBtn').addEventListener('click', openLeaderboard);
+$('hallMoreBtn').addEventListener('click', openLeaderboard);
+
+async function loadLeaderboard() {
+  try {
+    const res = await fetch('/api/leaderboard');
+    if (!res.ok) throw new Error(res.statusText);
+    const { players } = await res.json();
+    renderLeaderboard($('lobbyBoard'), players, 10);
+    renderLeaderboard($('fullBoard'), players, Infinity);
+  } catch {
+    for (const id of ['lobbyBoard', 'fullBoard']) {
+      $(id).innerHTML = '';
+      $(id).append(el('p', 'empty', 'The leaderboard is unavailable right now.'));
+    }
+  }
+}
+
+function renderLeaderboard(box, players, limit) {
+  box.innerHTML = '';
+  if (!players.length) {
+    box.append(el('p', 'empty', 'No games recorded yet. Finish a game to get on the board.'));
+    return;
+  }
+  const me = (localStorage.getItem('generals:name') || '').trim().toLowerCase();
+  const table = el('table');
+  const head = el('tr');
+  [['#'], ['Commander'], ['Pts'], ['W'], ['D'], ['L'], ['Win %', 'opt'], ['Streak', 'opt']].forEach(([t, cls]) => head.append(el('th', cls, t)));
+  table.append(head);
+  players.slice(0, limit).forEach((p, i) => {
+    const games = p.wins + p.draws + p.losses;
+    const tr = el('tr', `${i < 3 ? `top${i + 1}` : ''}${p.name.toLowerCase() === me ? ' me' : ''}`);
+    tr.append(
+      el('td', '', String(i + 1)),
+      el('td', 'who', p.name),
+      el('td', 'pts', String(p.points)),
+      el('td', '', String(p.wins)),
+      el('td', '', String(p.draws)),
+      el('td', '', String(p.losses)),
+      el('td', 'opt', games ? `${Math.round((p.wins / games) * 100)}%` : '–'),
+      el('td', 'opt', `${p.streak}${p.bestStreak > p.streak ? ` (best ${p.bestStreak})` : ''}`)
+    );
+    table.append(tr);
+  });
+  box.append(table);
+}
+
+socket.on('leaderboardChanged', loadLeaderboard);
+loadLeaderboard();
+
+// ---------- who beats whom (derived from the server's rules engine) ----------
+
+let rules = null;
+fetch('/api/rules').then((r) => r.json()).then((data) => {
+  rules = data;
+  buildRankChart();
+}).catch(() => { $('rankPanel').classList.add('hidden'); });
+
+if (localStorage.getItem('generals:rankPanel') === 'closed') $('rankPanel').open = false;
+$('rankPanel').addEventListener('toggle', () => localStorage.setItem('generals:rankPanel', $('rankPanel').open ? 'open' : 'closed'));
+
+// ['general4', ..., 'private', 'flag'] -> '4★–PVT · FLAG' (runs of 3+ consecutive ranks become a range)
+function rankRanges(types) {
+  const set = new Set(types);
+  const runs = [];
+  let run = [];
+  for (const t of ORDER) {
+    if (set.has(t)) run.push(t);
+    else if (run.length) { runs.push(run); run = []; }
+  }
+  if (run.length) runs.push(run);
+  const b = (t) => PIECES[t].badge;
+  return runs.map((r) => (r.length >= 3 ? `${b(r[0])}–${b(r[r.length - 1])}` : r.map(b).join(' · '))).join(' · ');
+}
+
+function buildRankChart() {
+  const list = $('rankChart');
+  list.innerHTML = '';
+  for (const type of ORDER) {
+    const row = el('li', 'rank-row');
+    row.dataset.type = type;
+    const img = el('img');
+    img.src = imgSrc(type);
+    img.alt = '';
+    const name = el('span', 'rn', PIECES[type].label);
+    const n = rules.pieces[type].count;
+    if (n > 1) name.append(el('small', '', `×${n}`));
+    row.append(img, name, el('span', 'rb', rankRanges(rules.attacking[type].beats) || 'nothing'));
+    row.addEventListener('pointerenter', () => { hoverRank = type; renderRankFocus(); });
+    row.addEventListener('pointerleave', () => { if (hoverRank === type) hoverRank = null; renderRankFocus(); });
+    row.addEventListener('click', () => { hoverRank = hoverRank === type ? null : type; renderRankFocus(); }); // touch screens
+    list.append(row);
+  }
+  renderRankFocus();
+}
+
+function selectedType() {
+  if (hoverRank) return hoverRank;
+  if (!state) return null;
+  if (selectedTray) return selectedTray;
+  const u = selectedSquare && unitAt(selectedSquare[0], selectedSquare[1]);
+  return u && u.type ? u.type : null;
+}
+
+function renderRankFocus() {
+  if (!rules) return;
+  const type = selectedType();
+  const list = $('rankChart');
+  list.classList.toggle('focused', Boolean(type));
+  const info = type && rules.attacking[type];
+  for (const row of list.children) {
+    const t = row.dataset.type;
+    row.classList.toggle('focus', t === type);
+    row.classList.toggle('prey', Boolean(info && t !== type && info.beats.includes(t)));
+    row.classList.toggle('threat', Boolean(info && info.losesTo.includes(t)));
+  }
+  const box = $('rankFocus');
+  box.innerHTML = '';
+  if (!type) {
+    box.textContent = 'Hover a rank, or select a piece, to see what it beats.';
+    return;
+  }
+  const part = (cls, word, types) => {
+    if (!types.length) return;
+    if (box.childNodes.length > 1) box.append(document.createTextNode(' · '));
+    box.append(el('span', cls, word), document.createTextNode(` ${rankRanges(types)}`));
+  };
+  box.append(el('b', '', `${PIECES[type].label}: `));
+  part('k-beats', 'beats', info.beats);
+  part('k-loses', 'loses to', info.losesTo);
+  part('k-ties', 'ties with', info.ties);
+  if (type === 'flag') box.append(document.createTextNode(' (it only wins against the Flag when it attacks)'));
+}
+
 // ---------- actions ----------
 
 $('randomBtn').addEventListener('click', () => socket.emit('randomize'));
@@ -160,7 +317,9 @@ socket.on('state', (next) => {
   const prev = state;
   const before = prev ? FX.snapshot($('board')) : null;
   state = next;
+  receivedAt = performance.now();
   if (state.phase !== 'setup') selectedTray = null;
+  if (state.phase === 'over') selectedSquare = null;
   render();
   react(prev, before);
 });
@@ -252,7 +411,8 @@ function reasonText() {
     resigned: loserIsMe ? 'You resigned' : 'The enemy resigned',
     no_moves: 'No legal moves left',
     no_progress: '50 moves each without a challenge',
-    agreed: 'Agreed by both commanders'
+    agreed: 'Agreed by both commanders',
+    timeout: loserIsMe ? 'You ran out of time' : 'The enemy ran out of time'
   }[state.reason] || '';
 }
 
@@ -277,6 +437,8 @@ function render() {
   renderSide();
   renderLog();
   renderChat();
+  renderRankFocus();
+  tick();
   const myTurn = state.phase === 'playing' && state.turn === state.you;
   $('boardWrapper').classList.toggle('my-turn', myTurn);
   $('boardWrapper').classList.toggle('lost', state.phase === 'over' && state.winner !== 'draw' && state.winner !== state.you);
@@ -288,6 +450,7 @@ function renderPlayers() {
     const box = $(color === 'blue' ? 'playerBlue' : 'playerRed');
     const seat = state.seats[color];
     box.innerHTML = '';
+    if (state.clock) box.append(el('span', 'clock'));
     box.append(el('span', `dot ${seat && seat.online ? 'on' : ''}`), el('span', 'pname', seat ? seat.name : 'Waiting…'));
     if (color === state.you) box.append(el('span', 'you-tag', 'you'));
     if (state.phase === 'setup' && seat) box.append(el('span', `tag ${state.ready[color] ? 'ready' : ''}`, state.ready[color] ? 'ready' : 'deploying'));
@@ -584,6 +747,56 @@ function renderChat() {
   }
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
+
+// ---------- clocks: the server keeps the real time; the browser just counts down between updates ----------
+
+function formatClock(ms) {
+  if (ms <= 0) return '0:00';
+  if (ms < 10000) return (Math.floor(ms / 100) / 10).toFixed(1);
+  const total = Math.floor(ms / 1000);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+let lastTickSecond = null;
+function tick() {
+  if (!state) return;
+  const elapsed = performance.now() - receivedAt;
+  $('tcLabel').textContent = state.timeControl || '';
+
+  // setup countdown
+  const sc = $('setupClock');
+  const setupTimed = state.phase === 'setup' && state.clock;
+  sc.classList.toggle('hidden', !setupTimed);
+  let beep = null;
+  if (setupTimed) {
+    if (state.setupLeft === null) {
+      sc.textContent = 'Setup timer starts when both players are in';
+      sc.classList.remove('low');
+    } else {
+      const left = Math.max(0, state.setupLeft - elapsed);
+      sc.textContent = `Deploy · ${formatClock(left)}`;
+      sc.classList.toggle('low', left < 15000);
+      if (left > 0 && left < 10000 && !state.ready[state.you]) beep = Math.ceil(left / 1000);
+    }
+  }
+
+  // game clocks
+  if (state.clock) {
+    for (const color of ['blue', 'red']) {
+      const c = $(color === 'blue' ? 'playerBlue' : 'playerRed').querySelector('.clock');
+      if (!c) continue;
+      const running = state.clock.running === color;
+      const left = Math.max(0, state.clock.remaining[color] - (running ? elapsed : 0));
+      c.textContent = formatClock(left);
+      c.className = `clock${running ? ' running' : ''}${left < 30000 ? ' low' : ''}${left < 10000 ? ' critical' : ''}${left <= 0 ? ' out' : ''}`;
+      c.title = `${nameOf(color)}: ${formatClock(left)} left`;
+      if (running && color === state.you && left > 0 && left < 10000) beep = Math.ceil(left / 1000);
+    }
+  }
+  if (beep !== null && beep !== lastTickSecond) Sound.play('tick');
+  lastTickSecond = beep;
+}
+setInterval(tick, 100);
 
 let toastTimer = null;
 function toast(message, kind = '') {

@@ -62,9 +62,19 @@ function createArmy(color) {
   return units;
 }
 
-function createGame(firstTurn = 'blue') {
+/**
+ * options.clock: { base, inc } in ms for a chess-style clock (R2.2), or null for untimed play.
+ * options.setupMs: deployment time limit in ms (R1.1/R1.2), or null for no limit.
+ */
+function createGame(firstTurn = 'blue', options = {}) {
+  const clock = options.clock
+    ? { base: options.clock.base, inc: options.clock.inc, remaining: { blue: options.clock.base, red: options.clock.base }, since: null }
+    : null;
   return {
     phase: 'setup', // setup -> playing -> over
+    started: false, // true once both armies are deployed and play begins
+    clock,
+    setup: options.setupMs ? { ms: options.setupMs, deadline: null } : null,
     firstTurn,
     turn: firstTurn,
     units: [...createArmy('blue'), ...createArmy('red')],
@@ -142,17 +152,38 @@ function setupRandomize(state, color, all = true, rng = Math.random) {
   return { ok: true };
 }
 
-function setReady(state, color, ready) {
+function setReady(state, color, ready, now = Date.now()) {
   if (state.phase !== 'setup') return err('Setup is over.');
   if (ready && state.units.some((u) => u.color === color && !u.pos)) return err('Place all 21 pieces first.');
   state.ready[color] = ready;
   if (state.ready.blue && state.ready.red) {
     state.phase = 'playing';
+    state.started = true;
+    if (state.clock) state.clock.since = now;
     state.turn = state.firstTurn;
     state.positionCounts = { [positionKey(state)]: 1 };
     state.events.push({ kind: 'start', first: state.firstTurn });
   }
   return { ok: true };
+}
+
+// The setup countdown starts once both seats are filled; calling it again does nothing.
+function startSetupTimer(state, now = Date.now()) {
+  if (state.setup && state.phase === 'setup' && state.setup.deadline === null) state.setup.deadline = now + state.setup.ms;
+}
+
+// When setup time is up, anyone not ready gets their remaining pieces placed at random and is
+// made ready. Returns true if it changed the game.
+function setupTimeout(state, now = Date.now()) {
+  if (!state.setup || state.phase !== 'setup' || state.setup.deadline === null || now < state.setup.deadline) return false;
+  const late = COLORS.filter((c) => !state.ready[c]);
+  if (!late.length) return false;
+  state.events.push({ kind: 'setupTimeout', colors: late });
+  for (const c of late) {
+    setupRandomize(state, c, false);
+    setReady(state, c, true, now);
+  }
+  return true;
 }
 
 // ---------- playing phase ----------
@@ -211,9 +242,43 @@ function flagExposed(state, flag) {
   });
 }
 
-function move(state, color, from, to) {
+// Time the player to move has left at `now`.
+function timeLeft(state, color, now) {
+  const left = state.clock.remaining[color];
+  return state.phase === 'playing' && state.turn === color ? left - (now - state.clock.since) : left;
+}
+
+// Ends the game if the player to move has run out of time. Returns true if it did.
+function checkClock(state, now = Date.now()) {
+  if (!state.clock || state.phase !== 'playing') return false;
+  if (timeLeft(state, state.turn, now) > 0) return false;
+  const loser = state.turn;
+  state.clock.remaining[loser] = 0;
+  finish(state, opponent(loser), 'timeout');
+  return true;
+}
+
+// What the players see: time left for each side and whose clock is running.
+function clockView(state, now = Date.now()) {
+  if (!state.clock) return null;
+  return {
+    base: state.clock.base,
+    inc: state.clock.inc,
+    remaining: { blue: Math.max(0, timeLeft(state, 'blue', now)), red: Math.max(0, timeLeft(state, 'red', now)) },
+    running: state.phase === 'playing' ? state.turn : null
+  };
+}
+
+function move(state, color, from, to, now = Date.now()) {
+  // A move that arrives after the mover's time ran out does not count: the game is lost on time.
+  if (state.turn === color && checkClock(state, now)) return { ok: true, event: null };
   const problem = moveError(state, color, from, to);
   if (problem) return err(problem);
+
+  if (state.clock) {
+    state.clock.remaining[color] = timeLeft(state, color, now) + state.clock.inc;
+    state.clock.since = now;
+  }
 
   const unit = unitAt(state, from[0], from[1]);
   const target = unitAt(state, to[0], to[1]);
@@ -326,6 +391,10 @@ module.exports = {
   setupClear,
   setupRandomize,
   setReady,
+  startSetupTimer,
+  setupTimeout,
+  checkClock,
+  clockView,
   moveError,
   hasLegalMove,
   move,
