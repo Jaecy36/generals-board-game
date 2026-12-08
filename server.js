@@ -1,336 +1,274 @@
+const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { v4: uuidv4 } = require('uuid');
+const G = require('./game');
+
+const PORT = process.env.PORT || 3000;
+const ROOM_IDLE_MS = 2 * 60 * 60 * 1000; // rooms with nobody online are removed after 2 hours
+const LOG_LIMIT = 60;
+const CHAT_LIMIT = 50;
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
-const PORT = process.env.PORT || 3000;
-const TURN_ORDER = ['blue', 'red'];
-const MAX_PLAYERS = 2;
-const ROOMS = {}; // roomId -> { players: [], state }
+app.set('query parser', 'simple'); // avoid the qs parser; the app reads no query strings server-side
+app.use(express.static(path.join(__dirname, 'public')));
+app.get('/healthz', (req, res) => res.send('ok'));
 
-const SETUP_ROWS = {
-  blue: [0, 1, 2],
-  red: [5, 6, 7]
+/** code -> { code, seats: {blue, red}, game, score, rematch, log, chat, lastActive } */
+const rooms = new Map();
+
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function newRoomCode() {
+  let code;
+  do {
+    code = Array.from(crypto.randomBytes(5), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
+  } while (rooms.has(code));
+  return code;
+}
+
+function createRoom() {
+  const room = {
+    code: newRoomCode(),
+    seats: { blue: null, red: null },
+    game: G.createGame(Math.random() < 0.5 ? 'blue' : 'red'),
+    score: { blue: 0, red: 0, draw: 0 },
+    rematch: { blue: false, red: false },
+    log: [], // { text: {blue, red} } built from game events
+    chat: [],
+    eventsSeen: 0,
+    lastActive: Date.now()
+  };
+  rooms.set(room.code, room);
+  return room;
+}
+
+const COLS = 'ABCDEFGHI';
+const square = ([r, c]) => `${COLS[c]}${r + 1}`;
+const label = (type) => G.PIECES[type].label;
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+const REASONS = {
+  flag_captured: 'the opposing Flag was eliminated',
+  flag_reached: 'their Flag reached the far side',
+  resigned: 'the opponent resigned',
+  no_moves: 'the opponent had no legal move',
+  no_progress: '50 moves each without a challenge',
+  agreed: 'agreed by both players'
 };
 
-const PIECE_INFO = {
-  general5: { label: '5★ General', rank: 13, icon: '♔' },
-  general4: { label: '4★ General', rank: 12, icon: '♕' },
-  general3: { label: '3★ General', rank: 11, icon: '♖' },
-  general2: { label: '2★ General', rank: 10, icon: '♗' },
-  general1: { label: '1★ General', rank: 9, icon: '♘' },
-  colonel: { label: 'Colonel', rank: 8, icon: '♜' },
-  lt_colonel: { label: 'Lt. Colonel', rank: 7, icon: '♝' },
-  major: { label: 'Major', rank: 6, icon: '♟︎' },
-  captain: { label: 'Captain', rank: 5, icon: '⚔' },
-  lieutenant1: { label: '1st Lieutenant', rank: 4, icon: '⚜' },
-  lieutenant2: { label: '2nd Lieutenant', rank: 3, icon: '✪' },
-  sergeant: { label: 'Sergeant', rank: 2, icon: '⛨' },
-  private: { label: 'Private', rank: 1, icon: '⚑' },
-  spy: { label: 'Spy', rank: 0, icon: '☠' },
-  flag: { label: 'Flag', rank: -1, icon: '⚑' }
-};
-const BOARD_SIZE = 8;
-const PIECE_ORDER = [
-  'general5', 'general4', 'general3', 'general2', 'general1',
-  'colonel', 'lt_colonel', 'major', 'captain', 'lieutenant1',
-  'lieutenant2', 'sergeant', 'spy', 'spy', 'private', 'private',
-  'private', 'private', 'private', 'private', 'flag'
-];
-
-app.use(express.static('public'));
-
-function createGameState(roomId) {
-  const units = [];
-  for (const color of Object.keys(SETUP_ROWS)) {
-    PIECE_ORDER.forEach((type) => {
-      units.push({ id: uuidv4(), type, color, pos: null });
-    });
+// Turns one game event into the text each player is allowed to see.
+function describe(event, room) {
+  const name = (color) => room.seats[color]?.name || cap(color);
+  const both = (t) => ({ blue: t, red: t });
+  switch (event.kind) {
+    case 'start':
+      return both(`Game on. ${name(event.first)} moves first.`);
+    case 'move': {
+      const t = `${square(event.from)} → ${square(event.to)}`;
+      const unit = room.game.units.find((u) => u.id === event.unitId);
+      const own = `You moved your ${unit ? label(unit.type) : 'piece'} ${t}.`;
+      const other = `${name(event.color)} moved ${t}.`;
+      return { [event.color]: own, [G.opponent(event.color)]: other };
+    }
+    case 'challenge': {
+      const a = event.attacker;
+      const d = event.defender;
+      const at = square(event.to);
+      const atkText = {
+        attacker: `Your ${label(a.type)} attacked ${at} and won.`,
+        defender: `Your ${label(a.type)} attacked ${at} and was eliminated.`,
+        both: `Your ${label(a.type)} attacked ${at}: both pieces eliminated (same rank).`
+      }[event.result];
+      const defText = {
+        attacker: `${name(a.color)} attacked ${at}: your ${label(d.type)} was eliminated.`,
+        defender: `${name(a.color)} attacked ${at}: your ${label(d.type)} held and won.`,
+        both: `${name(a.color)} attacked ${at}: your ${label(d.type)} and the attacker were both eliminated (same rank).`
+      }[event.result];
+      return { [a.color]: atkText, [d.color]: defText };
+    }
+    case 'flagThreat':
+      return {
+        [event.color]: 'Your Flag reached the far side next to an enemy. Survive one more turn to win!',
+        [G.opponent(event.color)]: '⚠ An enemy piece reached your back row. If it is the Flag, it wins after your turn unless you challenge it.'
+      };
+    case 'drawOffer':
+      return both(`${name(event.color)} offered a draw.`);
+    case 'drawDeclined':
+      return both(`${name(event.color)} declined the draw.`);
+    case 'over':
+      if (event.winner === 'draw') return both(`Draw: ${REASONS[event.reason]}.`);
+      return both(`${name(event.winner)} wins: ${REASONS[event.reason]}.`);
+    default:
+      return null;
   }
+}
+
+function syncLog(room) {
+  const events = room.game.events;
+  for (; room.eventsSeen < events.length; room.eventsSeen++) {
+    const ev = events[room.eventsSeen];
+    const text = describe(ev, room);
+    if (text) room.log.push(text);
+    if (ev.kind === 'over') room.score[ev.winner] += 1;
+  }
+  if (room.log.length > LOG_LIMIT) room.log.splice(0, room.log.length - LOG_LIMIT);
+}
+
+// The state one player is allowed to see. Enemy ranks are never included while the game is on.
+function viewFor(room, color) {
+  const g = room.game;
+  const over = g.phase === 'over';
+  const units = [];
+  for (const u of g.units) {
+    if (u.color === color || over) units.push({ id: u.id, color: u.color, type: u.type, pos: u.pos });
+    else if (g.phase === 'playing' && u.pos) units.push({ id: u.id, color: u.color, pos: u.pos });
+  }
+  const enemy = G.opponent(color);
+  const seat = (c) => room.seats[c] && { name: room.seats[c].name, online: room.seats[c].online };
   return {
-    roomId,
-    turn: 'blue',
-    phase: 'setup',
-    setupReady: { blue: false, red: false },
-    winner: null,
-    pendingFlagWin: null,
-    pendingFlagTurn: null,
-    lastMove: null,
+    code: room.code,
+    you: color,
+    seats: { blue: seat('blue'), red: seat('red') },
+    phase: g.phase,
+    turn: g.turn,
+    firstTurn: g.firstTurn,
+    winner: g.winner,
+    reason: g.reason,
+    ready: g.ready,
     units,
-    log: ['Game created. Blue moves first. Set up your pieces on your first three rows.']
+    lost: g.units.filter((u) => u.color === color && !u.pos && g.phase !== 'setup').map((u) => u.type),
+    enemyLost: g.phase === 'setup' ? 0 : g.units.filter((u) => u.color === enemy && !u.pos).length,
+    myFlagPending: g.pendingFlag === color,
+    lastMove: g.lastMove,
+    quietPlies: g.quietPlies,
+    drawOffer: g.drawOffer,
+    rematch: room.rematch,
+    score: room.score,
+    log: room.log.map((entry) => entry[color]).filter(Boolean).slice(-40),
+    chat: room.chat
   };
 }
 
-function getUnitAt(state, x, y) {
-  return state.units.find((unit) => unit.pos && unit.pos[0] === x && unit.pos[1] === y);
-}
-
-function isInBounds(x, y) {
-  return x >= 0 && x < BOARD_SIZE && y >= 0 && y < BOARD_SIZE;
-}
-
-function isInSetupZone(color, x, y) {
-  return SETUP_ROWS[color].includes(x);
-}
-
-function canMove(unit, x, y, state) {
-  if (!isInBounds(x, y)) return false;
-  const target = getUnitAt(state, x, y);
-  if (state.phase === 'setup') {
-    if (unit.color !== 'blue' && unit.color !== 'red') return false;
-    if (!isInSetupZone(unit.color, x, y)) return false;
-    if (target) return false;
-    return isInSetupZone(unit.color, unit.pos[0], unit.pos[1]);
+function broadcast(room) {
+  syncLog(room);
+  room.lastActive = Date.now();
+  for (const color of G.COLORS) {
+    const seat = room.seats[color];
+    if (seat && seat.socketId) io.to(seat.socketId).emit('state', viewFor(room, color));
   }
-  const distance = Math.abs(unit.pos[0] - x) + Math.abs(unit.pos[1] - y);
-  if (distance !== 1) return false;
-  return !target || target.color !== unit.color;
 }
 
-function calculateVisibleUnits(state, color) {
-  return state.units.map((unit) => {
-    if (unit.color === color) {
-      return { ...unit, hidden: false };
-    }
-    return { ...unit, hidden: true };
-  });
-}
-
-function isOfficer(type) {
-  return type !== 'private' && type !== 'spy' && type !== 'flag';
-}
-
-function resolveCombat(attacker, defender, state) {
-  const attackerRank = PIECE_INFO[attacker.type].rank;
-  const defenderRank = PIECE_INFO[defender.type].rank;
-
-  if (attacker.type === defender.type) {
-    state.units = state.units.filter((unit) => unit.id !== attacker.id && unit.id !== defender.id);
-    return `${attacker.color} ${PIECE_INFO[attacker.type].label} and ${defender.color} ${PIECE_INFO[defender.type].label} eliminated each other.`;
-  }
-
-  if (attacker.type === 'spy' && (defender.type === 'flag' || isOfficer(defender.type))) {
-    state.units = state.units.filter((unit) => unit.id !== defender.id);
-    return `${attacker.color} Spy eliminated ${defender.color} ${PIECE_INFO[defender.type].label}.`;
-  }
-
-  if (attacker.type === 'private' && (defender.type === 'spy' || defender.type === 'flag')) {
-    state.units = state.units.filter((unit) => unit.id !== defender.id);
-    return `${attacker.color} Private eliminated ${defender.color} ${PIECE_INFO[defender.type].label}.`;
-  }
-
-  if (attacker.type === 'flag' && defender.type === 'flag') {
-    state.units = state.units.filter((unit) => unit.id !== defender.id);
-    return `${attacker.color} Flag captured ${defender.color} Flag.`;
-  }
-
-  if (attackerRank > defenderRank) {
-    state.units = state.units.filter((unit) => unit.id !== defender.id);
-    return `${attacker.color} ${PIECE_INFO[attacker.type].label} defeated ${defender.color} ${PIECE_INFO[defender.type].label}.`;
-  }
-
-  if (attackerRank < defenderRank) {
-    state.units = state.units.filter((unit) => unit.id !== attacker.id);
-    return `${attacker.color} ${PIECE_INFO[attacker.type].label} was defeated by ${defender.color} ${PIECE_INFO[defender.type].label}.`;
-  }
-
-  state.units = state.units.filter((unit) => unit.id !== attacker.id && unit.id !== defender.id);
-  return `${attacker.color} ${PIECE_INFO[attacker.type].label} and ${defender.color} ${PIECE_INFO[defender.type].label} eliminated each other.`;
-}
-
-function checkWinner(state) {
-  const blueFlag = state.units.find((unit) => unit.type === 'flag' && unit.color === 'blue');
-  const redFlag = state.units.find((unit) => unit.type === 'flag' && unit.color === 'red');
-  if (!blueFlag) return 'red';
-  if (!redFlag) return 'blue';
-  return null;
-}
+const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+const isSquare = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isInteger);
 
 io.on('connection', (socket) => {
-  function emitRoomState(roomId) {
-    const room = ROOMS[roomId];
-    if (!room) return;
-    room.players.forEach((player) => {
-      const visibleState = {
-        ...room.state,
-        units: calculateVisibleUnits(room.state, player.color)
-      };
-      io.to(player.id).emit('stateUpdate', visibleState);
-    });
+  let room = null;
+  let color = null;
+
+  function fail(message) {
+    socket.emit('problem', message);
   }
 
-  socket.on('joinRoom', (roomId) => {
-    const existing = ROOMS[roomId];
-    if (existing && existing.players.length >= MAX_PLAYERS) {
-      socket.emit('errorMessage', 'This room is full.');
-      return;
-    }
+  function attach(r, c, token, name) {
+    room = r;
+    color = c;
+    const seat = room.seats[c] || (room.seats[c] = { token, name: name || cap(c) });
+    seat.socketId = socket.id;
+    seat.online = true;
+    socket.emit('joined', { code: room.code, color: c, token: seat.token });
+    broadcast(room);
+  }
 
-    socket.join(roomId);
-    if (!existing) {
-      ROOMS[roomId] = { players: [], state: createGameState(roomId) };
-    }
-
-    const room = ROOMS[roomId];
-    if (!room.players.find((player) => player.id === socket.id)) {
-      const color = room.players.length === 0 ? 'blue' : 'red';
-      room.players.push({ id: socket.id, color });
-      room.state.log.unshift(`${color} joined the room.`);
-    }
-
-    const player = room.players.find((player) => player.id === socket.id);
-    socket.emit('joined', { roomId, color: player.color });
-    emitRoomState(roomId);
-
-    if (room.players.length === MAX_PLAYERS && room.state.phase === 'setup') {
-      room.state.log.unshift('Both players are in the room. Arrange your pieces and click ready.');
-      emitRoomState(roomId);
-    }
+  socket.on('create', ({ name } = {}) => {
+    const r = createRoom();
+    attach(r, 'blue', crypto.randomUUID(), cleanName(name));
   });
 
-  socket.on('makeMove', ({ roomId, from, to }) => {
-    const room = ROOMS[roomId];
-    if (!room) return;
-    if (room.state.winner) return;
-
-    const player = room.players.find((player) => player.id === socket.id);
-    if (!player) return;
-
-    const unit = getUnitAt(room.state, ...from);
-    if (!unit || unit.color !== player.color) {
-      socket.emit('errorMessage', 'Invalid unit selection.');
-      return;
-    }
-    if (room.state.phase === 'playing' && room.state.turn !== player.color) {
-      socket.emit('errorMessage', 'It is not your turn.');
-      return;
-    }
-    if (!canMove(unit, ...to, room.state)) {
-      socket.emit('errorMessage', 'Invalid move.');
-      return;
-    }
-
-    const target = getUnitAt(room.state, ...to);
-    let actionText = `${player.color} moved ${PIECE_INFO[unit.type].label} from ${from} to ${to}.`;
-    unit.pos = [...to];
-    if (room.state.phase === 'playing' && target && target.color !== player.color) {
-      actionText = resolveCombat(unit, target, room.state);
-    }
-
-    if (room.state.phase === 'setup') {
-      room.state.setupReady[player.color] = false;
-      room.state.log.unshift(`${player.color} rearranged pieces during setup.`);
-    }
-
-    const attackerStillAlive = room.state.units.some((u) => u.id === unit.id);
-    if (room.state.phase === 'playing' && unit.type === 'flag' && attackerStillAlive) {
-      const opponentColor = player.color === 'blue' ? 'red' : 'blue';
-      const backRow = unit.color === 'blue' ? BOARD_SIZE - 1 : 0;
-      if (unit.pos[0] === backRow) {
-        room.state.pendingFlagWin = unit.color;
-        room.state.pendingFlagTurn = opponentColor;
-        actionText += ` ${unit.color} Flag reached the enemy back row and must survive one turn to win.`;
+  socket.on('join', ({ code, token, name } = {}) => {
+    const r = rooms.get(String(code || '').trim().toUpperCase());
+    if (!r) return fail('No game with that code. Check it or create a new game.');
+    name = cleanName(name);
+    const free = G.COLORS.find((c) => !r.seats[c]);
+    // Rejoining after a refresh or dropped connection.
+    const mineSeat = token && G.COLORS.find((c) => r.seats[c] && r.seats[c].token === token);
+    if (mineSeat) {
+      const seat = r.seats[mineSeat];
+      const elsewhere = seat.socketId && seat.socketId !== socket.id;
+      // Same browser, second tab (e.g. testing alone): take the empty seat instead of stealing this one.
+      if (elsewhere && free) return attach(r, free, crypto.randomUUID(), name);
+      if (elsewhere) {
+        io.to(seat.socketId).emit('problem', 'This game was opened in another tab.');
+        io.sockets.sockets.get(seat.socketId)?.disconnect(true);
       }
+      return attach(r, mineSeat, token, name);
     }
-
-    if (room.state.phase === 'playing' && room.state.pendingFlagWin && room.state.pendingFlagTurn === player.color) {
-      const pendingFlag = room.state.units.find((u) => u.type === 'flag' && u.color === room.state.pendingFlagWin);
-      const backRow = room.state.pendingFlagWin === 'blue' ? BOARD_SIZE - 1 : 0;
-      if (pendingFlag && pendingFlag.pos[0] === backRow) {
-        room.state.winner = room.state.pendingFlagWin;
-        room.state.log.unshift(`${room.state.winner} wins by Flag reaching the opposite end and surviving one turn!`);
-      }
-      room.state.pendingFlagWin = null;
-      room.state.pendingFlagTurn = null;
-    }
-
-    if (!room.state.winner && room.state.phase === 'playing') {
-      room.state.turn = TURN_ORDER[(TURN_ORDER.indexOf(room.state.turn) + 1) % TURN_ORDER.length];
-    }
-
-    room.state.lastMove = { text: actionText, player: player.color };
-    room.state.log.unshift(actionText);
-    if (room.state.phase === 'playing') {
-      const winner = checkWinner(room.state);
-      if (winner) {
-        room.state.winner = winner;
-        room.state.log.unshift(`${winner} wins!`);
-      }
-    }
-
-    emitRoomState(roomId);
+    if (!free) return fail('That game already has two players.');
+    attach(r, free, crypto.randomUUID(), name);
   });
 
-  socket.on('placePiece', ({ roomId, pieceId, to }) => {
-    const room = ROOMS[roomId];
-    if (!room) return;
-    if (room.state.winner) return;
-    if (room.state.phase !== 'setup') return;
+  // Every game action goes through here: the engine validates it, then both players get a fresh view.
+  function act(fn) {
+    return (payload = {}) => {
+      if (!room || !color) return fail('Join a game first.');
+      const res = fn(payload);
+      if (res && res.ok === false) return fail(res.error);
+      broadcast(room);
+    };
+  }
 
-    const player = room.players.find((player) => player.id === socket.id);
-    if (!player) return;
+  socket.on('place', act(({ pieceId, to }) => (isSquare(to) ? G.setupPlace(room.game, color, String(pieceId), to) : { ok: false, error: 'Bad square.' })));
+  socket.on('unplace', act(({ pieceId }) => G.setupRemove(room.game, color, String(pieceId))));
+  socket.on('randomize', act(() => G.setupRandomize(room.game, color, true)));
+  socket.on('clear', act(() => G.setupClear(room.game, color)));
+  socket.on('ready', act(({ ready }) => G.setReady(room.game, color, Boolean(ready))));
+  socket.on('move', act(({ from, to }) => (isSquare(from) && isSquare(to) ? G.move(room.game, color, from, to) : { ok: false, error: 'Bad move.' })));
+  socket.on('resign', act(() => G.resign(room.game, color)));
+  socket.on('offerDraw', act(() => G.offerDraw(room.game, color)));
+  socket.on('declineDraw', act(() => G.declineDraw(room.game, color)));
 
-    const piece = room.state.units.find((unit) => unit.id === pieceId);
-    if (!piece || piece.color !== player.color || piece.pos) {
-      socket.emit('errorMessage', 'Invalid piece selection.');
-      return;
+  socket.on('rematch', act(() => {
+    if (room.game.phase !== 'over') return { ok: false, error: 'Finish this game first.' };
+    room.rematch[color] = true;
+    if (room.rematch.blue && room.rematch.red) {
+      room.game = G.createGame(G.opponent(room.game.firstTurn)); // alternate who moves first
+      room.rematch = { blue: false, red: false };
+      room.log = [];
+      room.eventsSeen = 0;
     }
-    const [x, y] = to;
-    if (!isInBounds(x, y) || !isInSetupZone(player.color, x, y) || getUnitAt(room.state, x, y)) {
-      socket.emit('errorMessage', 'Invalid placement.');
-      return;
+    return { ok: true };
+  }));
+
+  socket.on('chat', act(({ text }) => {
+    const t = String(text || '').trim().slice(0, 200);
+    if (!t) return { ok: true };
+    room.chat.push({ color, name: room.seats[color].name, text: t, at: Date.now() });
+    if (room.chat.length > CHAT_LIMIT) room.chat.shift();
+    return { ok: true };
+  }));
+
+  socket.on('disconnect', () => {
+    if (!room || !color) return;
+    const seat = room.seats[color];
+    if (seat && seat.socketId === socket.id) {
+      seat.online = false;
+      seat.socketId = null;
+      broadcast(room);
     }
-
-    piece.pos = [x, y];
-    room.state.setupReady[player.color] = false;
-    const actionText = `${player.color} placed ${PIECE_INFO[piece.type].label} at ${to}.`;
-    room.state.lastMove = { text: actionText, player: player.color };
-    room.state.log.unshift(actionText);
-    emitRoomState(roomId);
-  });
-
-  socket.on('readyUp', (roomId) => {
-    const room = ROOMS[roomId];
-    if (!room) return;
-    const player = room.players.find((player) => player.id === socket.id);
-    if (!player) return;
-
-    const unplaced = room.state.units.filter((unit) => unit.color === player.color && !unit.pos).length;
-    if (unplaced > 0) {
-      socket.emit('errorMessage', `Place all ${unplaced} remaining pieces before readying.`);
-      return;
-    }
-
-    room.state.setupReady[player.color] = true;
-    const actionText = `${player.color} is ready to begin.`;
-    room.state.lastMove = { text: actionText, player: player.color };
-    room.state.log.unshift(actionText);
-    if (room.players.length === MAX_PLAYERS && room.state.setupReady.blue && room.state.setupReady.red) {
-      room.state.phase = 'playing';
-      room.state.turn = 'blue';
-      room.state.log.unshift('Both players are ready. Game begins.');
-    }
-    emitRoomState(roomId);
-  });
-
-  socket.on('disconnecting', () => {
-    const rooms = Object.keys(socket.rooms).filter((r) => r !== socket.id);
-    rooms.forEach((roomId) => {
-      const room = ROOMS[roomId];
-      if (!room) return;
-      room.players = room.players.filter((player) => player.id !== socket.id);
-      room.state.log.unshift('A player disconnected. Game ended.');
-      room.state.winner = 'disconnected';
-      io.to(roomId).emit('stateUpdate', room.state);
-      delete ROOMS[roomId];
-    });
   });
 });
 
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms) {
+    const anyoneOnline = G.COLORS.some((c) => room.seats[c]?.online);
+    if (!anyoneOnline && now - room.lastActive > ROOM_IDLE_MS) rooms.delete(code);
+  }
+}, 10 * 60 * 1000).unref();
+
 server.listen(PORT, () => {
-  console.log(`Server listening on http://localhost:${PORT}`);
+  console.log(`Generals Online listening on http://localhost:${PORT}`);
 });

@@ -1,72 +1,79 @@
-# Generals Board Game
+# Generals Online
 
-## Objective
+A two-player online strategy game with hidden ranks. You and a friend each command 21 pieces whose ranks the other
+player can't see. Move, challenge, bluff, and capture the enemy Flag.
 
-- Eliminate or capture the opponent's Flag.
-- OR move your own Flag to the opponent’s back row and survive one more turn.
+## Play with friends
 
-## Pieces (21 per player)
+1. One player opens the site, types a name and clicks **Create game**.
+2. Click **Copy invite link** and send it to your friend. They open it, type a name and click **Join**.
+3. Both set up their armies (or click **Random setup**) and click **Ready**.
 
-- 5★ General (1)
-- 4★ General (1)
-- 3★ General (1)
-- 2★ General (1)
-- 1★ General (1)
-- Colonel (1)
-- Lt. Colonel (1)
-- Major (1)
-- Captain (1)
-- 1st Lieutenant (1)
-- 2nd Lieutenant (1)
-- Sergeant (1)
-- Spy (2)
-- Private (6)
-- Flag (1)
+If you refresh or lose connection, open the same link again and you get your seat back. After a game, click **Rematch**:
+the score carries over and the first move alternates.
 
-## Setup
+## Rules
 
-- Each player is assigned a color: Blue or Red.
-- Blue pieces start on rows 0-2, Red pieces start on rows 5-7.
-- Each player has 21 pieces placed in their home rows, leaving 3 empty squares in each starting zone.
+**Board:** 9 columns × 8 rows. Each player sets up on their own first 3 rows (27 squares, 6 stay empty).
 
-## Movement
+**Pieces (21 each), highest to lowest:** 5★, 4★, 3★, 2★ and 1★ General, Colonel, Lt. Colonel, Major, Captain,
+1st Lieutenant, 2nd Lieutenant, Sergeant, Private ×6, plus Spy ×2 and the Flag.
 
-- Players alternate turns.
-- Move one piece per turn.
-- Legal move is one square vertically or horizontally.
-- Diagonal and multi-square moves are illegal.
+**Moving:** players take turns moving one piece one square forward, back, left or right. Diagonal moves are not allowed.
+The first player is random in the first game and then alternates.
 
-## Combat rules
+**Challenges:** moving onto an enemy piece challenges it. The server acts as the arbiter:
 
-- Higher rank eliminates lower rank.
-- Equal ranks eliminate each other.
-- Spy eliminates any officer (Sergeant through 5★ General) and the Flag.
-- Private eliminates Spy and Flag.
-- Flag can eliminate opposing Flag if it moves into the enemy Flag's square.
+| Matchup | Result |
+|---|---|
+| Higher rank vs lower rank | Higher rank wins |
+| Same rank | Both are removed |
+| Spy vs any officer (Sergeant to 5★ General) | Spy wins, whoever attacks |
+| Private vs Spy | Private wins, whoever attacks |
+| Anything vs Flag | The Flag loses (a Flag attacking the enemy Flag wins) |
 
-## Winning conditions
+Each player only learns whether their own piece won or lost. Enemy ranks are never sent to your browser until the
+game ends, so they can't be seen with the browser's developer tools.
 
-- Opponent's Flag is eliminated.
-- Your Flag reaches the opponent’s back row and survives one more turn.
-- A player resigns or cannot move.
+**Winning:**
+- Eliminate the enemy Flag.
+- Get your Flag to the opponent's back row. If no enemy piece is directly beside it (left, right, front or back;
+  diagonals don't count) it wins at once. Otherwise the opponent gets one turn to challenge it, and if it survives, it wins.
+- The opponent resigns, or has no legal move.
 
-## How to run
+**Draws:**
+- 50 moves each without any challenge is a draw.
+- You can't make a move that repeats the same position a third time. Pick a different move.
+- Draw by agreement: one player offers, the other accepts.
 
-1. Open a terminal in the project folder.
-2. Run `npm install`.
-3. Run `npm start`.
-4. Open `http://localhost:3000` in two browser windows or share the URL with a friend.
+## Run it locally
 
-## How to play
+```
+npm install
+npm start
+```
 
-- Enter a room name to create or join a game.
-- The first player becomes Blue, the second player becomes Red.
-- Blue goes first.
-- Click a friendly unit to select it, then click a legal target tile to move or attack.
-- The game validates moves on the server and broadcasts the state to both players.
+Then open http://localhost:3000. To try both sides yourself, open the invite link in a second tab.
 
-## Notes
+Run the rules tests with `npm test`.
 
-- The board is an 8x8 grid.
-- The game enforces legal movement and challenge rules.
-- The server tracks the Flag survival win condition.
+## Put it online (free)
+
+The server keeps games in memory and uses WebSockets, so it needs a Node host rather than a static site host.
+[Render](https://render.com) works on its free plan:
+
+1. Push this repo to GitHub.
+2. On Render: **New → Blueprint**, choose this repository. It reads `render.yaml` and deploys it.
+3. Share the `https://….onrender.com` address with your friends.
+
+On the free plan the server sleeps after about 15 minutes with no visitors. The first visit after that takes
+up to a minute to load, and any unfinished games are lost when it sleeps or redeploys.
+
+## Code layout
+
+| File | What it does |
+|---|---|
+| `game.js` | The rules engine: setup, moves, challenges, win and draw rules. It has no networking. |
+| `server.js` | Express and Socket.io: rooms, seats, rejoining, and building each player's view (with enemy ranks hidden). |
+| `public/` | The browser client: lobby, board, setup tray, log and chat. |
+| `test/game.test.js` | Unit tests for the rules (`npm test`). |
