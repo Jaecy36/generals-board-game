@@ -57,13 +57,16 @@ const nameTaken = { ok: false, error: 'You already have a layout with that name.
 
 const lockPath = (dir) => path.join(dir, 'server.lock');
 
-function isFileLocked(dir) {
-  let pid;
+function lockPid(dir) {
   try {
-    pid = parseInt(fs.readFileSync(lockPath(dir), 'utf8'), 10);
+    return parseInt(fs.readFileSync(lockPath(dir), 'utf8'), 10);
   } catch {
-    return false;
+    return NaN;
   }
+}
+
+function isFileLocked(dir) {
+  const pid = lockPid(dir);
   if (!Number.isInteger(pid)) return false;
   try {
     process.kill(pid, 0);
@@ -80,12 +83,13 @@ function fileStore(dir) {
 
   const persist = () => {
     const json = JSON.stringify(db, null, 2);
-    queue = queue.then(() => {
+    const p = queue.then(() => {
       const tmp = `${file}.tmp`;
       fs.writeFileSync(tmp, json); // write then rename, so a crash never leaves half a file
       fs.renameSync(tmp, file);
     });
-    return queue;
+    queue = p.catch(() => {}); // one failed write must not fail every later one
+    return p;
   };
 
   const pubUser = (u) => ({
@@ -110,6 +114,9 @@ function fileStore(dir) {
     kind: 'file',
     async init() {
       fs.mkdirSync(dir, { recursive: true });
+      if (isFileLocked(dir) && lockPid(dir) !== process.pid) {
+        throw new Error('Another server is using this data folder (server.lock). Stop it first.');
+      }
       try {
         const data = JSON.parse(fs.readFileSync(file, 'utf8'));
         db = { users: {}, sessions: {}, stats: {}, layouts: {}, ...data };
@@ -505,8 +512,8 @@ function pgStore(pool) {
     },
     async setDefaultLayout(userId, id) {
       if (id != null && !(await getLayoutRow(userId, id))) return notFound;
-      await q('UPDATE layouts SET is_default = false WHERE user_id = $1', [userId]);
-      if (id != null) await q('UPDATE layouts SET is_default = true WHERE id = $1', [id]);
+      if (id == null) await q('UPDATE layouts SET is_default = false WHERE user_id = $1', [userId]);
+      else await q('UPDATE layouts SET is_default = (id = $2) WHERE user_id = $1', [userId, id]);
       return { ok: true };
     },
     async getDefaultLayout(userId) {
@@ -527,7 +534,12 @@ function createStore(env = process.env) {
   if (env.DATABASE_URL) {
     const { Pool } = require('pg');
     const local = /localhost|127\.0\.0\.1/.test(env.DATABASE_URL);
-    const pool = new Pool({ connectionString: env.DATABASE_URL, ssl: local ? false : { rejectUnauthorized: false } });
+    const pool = new Pool({
+      connectionString: env.DATABASE_URL,
+      ssl: local ? false : { rejectUnauthorized: false },
+      connectionTimeoutMillis: 10000 // an unreachable database fails fast at startup
+    });
+    pool.on('error', (e) => console.error('Database connection error:', e.message)); // an idle client dropping must not crash the process
     return pgStore(pool);
   }
   return fileStore(env.DATA_DIR || path.join(__dirname, 'data'));

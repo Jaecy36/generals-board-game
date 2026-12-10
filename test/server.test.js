@@ -592,7 +592,17 @@ test('setup timeout uses the default', async () => {
     b.emit('randomize');
     const done = await stateWhere(a, (x) => x.phase === 'playing', 3000);
     assert.deepEqual(cellsOf(done), squaresOf(done.you, layout.cells));
+    assert.ok(done.log.some((l) => /from the default layout first, then at random/.test(l)), 'log mentions the default');
   } finally {
     await t.close();
   }
+});
+
+test('setup view never carries enemy ranks', async () => {
+  const { a, b } = await pair(h, await player('Hide1'), await player('Hide2'));
+  a.emit('randomize');
+  b.emit('randomize');
+  const st = await stateWhere(a, (x) => placed(x).length === 21 && x.ready.red === false);
+  assert.equal(st.phase, 'setup');
+  for (const u of st.units.filter((x) => x.color !== st.you)) assert.equal('type' in u, false, 'enemy unit leaks its rank');
 });

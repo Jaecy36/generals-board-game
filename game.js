@@ -228,13 +228,17 @@ function setupTimeout(state, now = Date.now(), defaults = {}) {
   if (!state.setup || state.phase !== 'setup' || state.setup.deadline === null || now < state.setup.deadline) return false;
   const late = COLORS.filter((c) => !state.ready[c]);
   if (!late.length) return false;
-  state.events.push({ kind: 'setupTimeout', colors: late });
+  const defaulted = []; // colours whose default layout put at least one piece down
+  state.events.push({ kind: 'setupTimeout', colors: late, defaulted });
   for (const c of late) {
     for (const cell of defaults[c] || []) {
       const [r, col] = squareFor(c, cell.row, cell.col);
       if (!inSetupZone(c, r, col) || unitAt(state, r, col)) continue;
       const unit = state.units.find((u) => u.color === c && u.type === cell.type && !u.pos);
-      if (unit) unit.pos = [r, col];
+      if (unit) {
+        unit.pos = [r, col];
+        if (!defaulted.includes(c)) defaulted.push(c);
+      }
     }
     setupRandomize(state, c, false);
     setReady(state, c, true, now);

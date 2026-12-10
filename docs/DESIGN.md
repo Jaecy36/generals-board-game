@@ -81,8 +81,8 @@ There's a mute toggle in the header, and the setting is remembered. Audio starts
   for confirmation. Add password and the layout Save name open as small dialogs in the same style.
 - **Setup layouts panel.** A list of up to 5 saved layouts. The default has a brass **★**. Each row has **Load** and a
   **⋯** menu (set or remove default, rename, delete), plus a **Save current layout** button that opens the name dialog. In the narrow
-  sidebar each row takes two lines: the name on its own line, the buttons below. Everything is disabled once you are
-  Ready.
+  sidebar each row takes two lines: the name on its own line, the buttons below. Load and Save are disabled once you
+  are Ready (the ⋯ menu still works).
 
 ## Code
 - `public/sound.js`: a small synth with `Sound.play(name)` and mute handling.

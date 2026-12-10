@@ -6,7 +6,7 @@ const { Server } = require('socket.io');
 const G = require('./game');
 const { createStore } = require('./store');
 const { RateLimiter } = require('./auth');
-const { accountRoutes, userFromCookie, renewIfDue } = require('./accounts');
+const { accountRoutes, userFromCookie } = require('./accounts');
 
 const ROOM_IDLE_MS = 2 * 60 * 60 * 1000; // rooms with nobody online are removed after 2 hours
 const LOG_LIMIT = 60;
@@ -165,9 +165,14 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS } 
           [G.opponent(event.color)]: '⚠ An enemy piece reached your back row. If it is the Flag, it wins after your turn unless you challenge it.'
         };
       case 'setupTimeout': {
-        const who = event.colors.map(name).join(' and ');
-        const text = both(`Setup time is up: ${who}'s remaining pieces were placed at random.`);
-        for (const c of event.colors) text[c] = 'Setup time is up: your remaining pieces were placed at random.';
+        const used = event.defaulted || [];
+        const how = (c) => (used.includes(c) ? 'from the default layout first, then at random' : 'at random');
+        const text = {};
+        for (const c of G.COLORS) {
+          if (event.colors.includes(c)) { text[c] = `Setup time is up: your remaining pieces were placed ${how(c)}.`; continue; }
+          const who = event.colors.map((x) => `${name(x)}'s remaining pieces were placed ${how(x)}`).join(' and ');
+          text[c] = `Setup time is up: ${who}.`;
+        }
         return text;
       }
       case 'drawOffer':
@@ -315,7 +320,6 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS } 
       if (found) {
         socket.data.user = found.user;
         socket.data.tokenHash = found.tokenHash;
-        await renewIfDue(store, found);
       }
     } catch (e) {
       console.error('Could not read the session for a socket:', e.message);

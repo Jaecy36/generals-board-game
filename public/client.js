@@ -89,6 +89,7 @@ function needSignIn() {
 const gameInUrl = () => (new URLSearchParams(location.search).get('game') || '').trim().toUpperCase();
 
 function returnToLobby() {
+  const code = state && state.code; // kept in the box so you can rejoin after signing back in
   state = null;
   selectedTray = null;
   selectedSquare = null;
@@ -101,6 +102,7 @@ function returnToLobby() {
   $('game').classList.add('hidden');
   $('lobby').classList.remove('hidden');
   lobbyStatus('');
+  if (code) $('codeInput').value = code;
   renderLayouts(); // hides the panel and closes the save dialog
 }
 

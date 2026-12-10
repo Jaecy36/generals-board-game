@@ -207,6 +207,50 @@ test('file store persists and locks', async () => {
   }
 });
 
+test('file store keeps writing after one write fails', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'generals-st-'));
+  const orig = fs.writeFileSync;
+  try {
+    const s = fileStore(dir);
+    await s.init();
+    let fail = true;
+    fs.writeFileSync = function (p, ...rest) {
+      if (fail && String(p).endsWith('store.json.tmp')) { fail = false; throw new Error('disk full'); }
+      return orig.call(this, p, ...rest);
+    };
+    await assert.rejects(s.createUser({ username: 'Broken', passwordHash: 'h' }), /disk full/);
+    const u = await s.createUser({ username: 'Fine', passwordHash: 'h' });
+    fs.writeFileSync = orig;
+    await s.close();
+    const again = fileStore(dir);
+    await again.init();
+    assert.equal((await again.getUserByName('fine')).id, u.id);
+    await again.close();
+  } finally {
+    fs.writeFileSync = orig;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('file store refuses a folder another live server holds', async () => {
+  const { spawn } = require('child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'generals-st-'));
+  const child = spawn(process.execPath, ['-e', 'setTimeout(()=>{},5000)'], { stdio: 'ignore' });
+  try {
+    fs.writeFileSync(path.join(dir, 'server.lock'), String(child.pid));
+    await assert.rejects(fileStore(dir).init(), /Another server is using this data folder/);
+    const exited = new Promise((r) => child.once('exit', r));
+    child.kill();
+    await exited;
+    const s = fileStore(dir); // the lock is now stale
+    await s.init();
+    await s.close();
+  } finally {
+    child.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('postgres store (in-memory Postgres)', async () => {
   const { newDb } = require('pg-mem');
   const { Pool } = newDb().adapters.createPg();
