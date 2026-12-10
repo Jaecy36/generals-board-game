@@ -210,13 +210,14 @@
     <form method="dialog"><button class="btn ghost small close" type="submit">Close</button></form>
     <h2>How to play</h2>
     <ol>
-      <li><strong>Setup.</strong> Place all 21 pieces on your first three rows (6 squares stay empty). Your opponent can't see your ranks, ever, until the game ends.</li>
+      <li><strong>Setup.</strong> Place all 21 pieces on your first three rows (6 squares stay empty). Your opponent can't see your ranks, ever, until the game ends. You can save up to 5 layouts (names of 1 to 24 characters) and mark one as your default: it is placed for you when setup begins and after a rematch, and you can Load any other.</li>
       <li><strong>Move.</strong> Take turns moving one piece one square forward, back, left or right. No diagonals.</li>
       <li><strong>Challenge.</strong> Move onto an enemy piece to challenge it. The higher rank wins and the loser is removed. Equal ranks are both removed. You only learn whether you won or lost, not what you fought.</li>
       <li><strong>Win</strong> by capturing the enemy Flag, or by moving your Flag to the opponent's back row. If an enemy piece is right beside it (not diagonally) when it arrives, it must survive one more turn.</li>
       <li><strong>Draws.</strong> 50 moves each without a challenge is a draw. You can't repeat the same position a third time. You can offer a draw or resign at any time.</li>
-      <li><strong>Clocks.</strong> The game creator picks a time control. Each player has a clock that runs only on their turn and gains a few seconds after every move; if yours reaches zero, you lose. Setup also has a time limit once both players are in: when it runs out, your remaining pieces are placed at random and you are made ready.</li>
-      <li><strong>Leaderboard.</strong> Every finished game counts toward the all-time leaderboard under your callsign: win 3 points, draw 1, loss 0. Games that end during setup don't count.</li>
+      <li><strong>Clocks.</strong> The game creator picks a time control. Each player has a clock that runs only on their turn and gains a few seconds after every move; if yours reaches zero, you lose. Setup also has a time limit once both players are in: when it runs out, your default layout is placed first (only on free squares, for pieces not yet placed), then any pieces still left are placed at random, and you are made ready.</li>
+      <li><strong>Leaderboard.</strong> Every finished game counts toward the all-time leaderboard under your username: win 3 points, draw 1, loss 0. Games that end during setup don't count.</li>
+      <li><strong>Accounts.</strong> Create an account with a username and a password, or play as a guest with just a name. Your seat belongs to you, so after a refresh or on another device you get it back. A guest name is released after 30 days without a game; use Add password to turn a guest into a full account and keep the name, record and layouts.</li>
     </ol>
     <h3>Who beats whom</h3>
     <table>
@@ -232,7 +233,7 @@
   <dialog id="boardDialog" class="rules board-dialog">
     <form method="dialog"><button class="btn ghost small close" type="submit">Close</button></form>
     <h2>Leaderboard</h2>
-    <p class="hint">All-time record for every callsign. Win 3 points, draw 1, loss 0. Ties are split by wins, then fewest losses.</p>
+    <p class="hint">All-time record for every player. Guests are tagged. Win 3 points, draw 1, loss 0. Ties are split by wins, then fewest losses.</p>
     <div id="fullBoard" class="leaderboard"></div>
   </dialog>
 
