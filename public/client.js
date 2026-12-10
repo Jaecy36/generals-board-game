@@ -43,6 +43,13 @@ let selectedSquare = null; // [r, c] of own piece picked on the board
 let pendingJoin = null;
 let receivedAt = 0; // performance.now() when the latest state arrived; clocks count down from here
 let hoverRank = null; // rank row under the pointer in the "who beats whom" chart
+// saved layouts (see "saved layouts" below)
+let layouts = null; // [{id, name, isDefault, cells}] from the server; null until it has sent them
+let layoutMenu = null; // id of the layout whose ⋯ menu is open
+let layoutFocus = null; // {id, role} of a panel button to focus after the next rebuild
+let layoutsKey = ''; // what the panel last showed, so unrelated updates don't rebuild it (and steal focus)
+let layoutLoadAt = 0; // when Load was clicked: the board change that follows plays the shuffle sound
+let savePrefill = ''; // the name the save dialog filled in for the layout picked to replace
 
 // ---------- sound toggle ----------
 
@@ -94,10 +101,12 @@ function returnToLobby() {
   $('game').classList.add('hidden');
   $('lobby').classList.remove('hidden');
   lobbyStatus('');
+  renderLayouts(); // hides the panel and closes the save dialog
 }
 
 function onAccountChange(user) {
   if (!user && state) returnToLobby();
+  resetLayouts(); // the new socket gets the new user's list on connect
   lobbyStatus('');
   syncLobbyLock();
   socket.disconnect();
@@ -369,6 +378,248 @@ $('chatForm').addEventListener('submit', (e) => {
   $('chatInput').value = '';
 });
 
+// ---------- saved layouts (setup only) ----------
+// The server keeps each user's layouts (guests too) and sends the whole list on connect and after every
+// change. Saving reads the board on the server, never from here; loading replaces the whole setup and
+// comes back as a normal `state` update. Failures arrive as `problem` and toast like any other.
+
+const MAX_LAYOUTS = 5;
+const MAX_LAYOUT_NAME = 24;
+
+socket.on('layouts', (list) => {
+  layouts = Array.isArray(list) ? list : [];
+  if (layoutMenu && !layouts.some((l) => l.id === layoutMenu)) layoutMenu = null;
+  renderLayouts();
+});
+
+function resetLayouts() {
+  layouts = null;
+  layoutMenu = null;
+  renderLayouts();
+}
+
+// Where the player stands in setup, as far as the panel cares.
+function layoutStatus() {
+  const show = Boolean(state && state.phase === 'setup' && Account.user && layouts);
+  const ready = show && Boolean(state.ready[state.you]);
+  const placed = show && state.units.every((u) => !mine(u) || u.pos);
+  return { show, ready, placed, canSave: show && !ready && placed };
+}
+
+// Same rules and wording as the server (store.js), so most mistakes are caught before sending.
+function layoutNameProblem(name, exceptId) {
+  const n = String(name).trim();
+  if (!n) return 'Give the layout a name.';
+  if (n.length > MAX_LAYOUT_NAME) return `Layout names can be at most ${MAX_LAYOUT_NAME} characters.`;
+  const key = n.toLowerCase();
+  if ((layouts || []).some((l) => l.id !== exceptId && l.name.toLowerCase() === key)) return 'You already have a layout with that name.';
+  return null;
+}
+
+function layoutJustLoaded() {
+  const recent = layoutLoadAt > 0 && performance.now() - layoutLoadAt < 3000;
+  layoutLoadAt = 0;
+  return recent;
+}
+
+function renderLayouts() {
+  const s = layoutStatus();
+  if (!s.show) {
+    layoutMenu = null;
+    layoutFocus = null;
+    if ($('saveLayoutDialog').open) $('saveLayoutDialog').close();
+  }
+  const key = JSON.stringify([s, layouts, layoutMenu]);
+  if (key === layoutsKey && !layoutFocus) return;
+  layoutsKey = key;
+  $('layoutsPanel').classList.toggle('hidden', !s.show);
+  if (!s.show) return;
+
+  // keep keyboard focus on the same control across the rebuild
+  const list = $('layoutList');
+  const active = document.activeElement;
+  const row = list.contains(active) ? active.closest('[data-id]') : null;
+  const focus = layoutFocus || (row ? { id: row.dataset.id, role: active.dataset.role } : null);
+  layoutFocus = null;
+
+  list.innerHTML = '';
+  if (!layouts.length) list.append(el('li', 'hint layout-empty', 'No saved layouts yet.'));
+  for (const l of layouts) list.append(layoutRow(l, s));
+
+  $('saveLayoutBtn').disabled = !s.canSave;
+  $('saveLayoutBtn').title = s.ready ? 'Click "Not ready" to change your setup' : s.placed ? '' : 'Place all 21 pieces first';
+  $('layoutCount').textContent = `(${layouts.length} of ${MAX_LAYOUTS})`;
+  $('layoutNote').classList.toggle('hidden', s.placed || s.ready);
+
+  if (focus) {
+    const target = [...list.querySelectorAll('[data-role]')].find((b) => b.closest('[data-id]').dataset.id === focus.id && b.dataset.role === focus.role);
+    if (target) target.focus();
+  }
+}
+
+function layoutButton(cls, text, role, onClick) {
+  const b = el('button', cls, text);
+  b.type = 'button';
+  b.dataset.role = role;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function layoutRow(l, s) {
+  const row = el('li', `layout-row${l.isDefault ? ' is-default' : ''}`);
+  row.dataset.id = l.id;
+  const star = el('span', 'layout-star', l.isDefault ? '★' : '');
+  if (l.isDefault) star.title = 'Default: placed for you when setup begins';
+  star.setAttribute('aria-hidden', 'true');
+  const name = el('span', 'layout-name', l.name);
+  name.title = l.name;
+  if (l.isDefault) name.append(el('span', 'sr-only', ' (default)'));
+
+  const load = layoutButton('btn ghost small', 'Load', 'load', () => loadLayout(l));
+  load.disabled = s.ready;
+  load.title = s.ready ? 'Click "Not ready" to change your setup' : 'Replace your setup with this layout';
+  load.setAttribute('aria-label', `Load ${l.name}`);
+
+  const more = el('div', 'layout-more');
+  const open = layoutMenu === l.id;
+  const menuId = `layoutMenu-${l.id}`;
+  const toggle = layoutButton('btn ghost small layout-more-btn', '⋯', 'more', () => {
+    layoutMenu = open ? null : l.id;
+    layoutFocus = { id: l.id, role: open ? 'more' : 'rename' };
+    renderLayouts();
+  });
+  toggle.setAttribute('aria-label', `More for ${l.name}`);
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.setAttribute('aria-controls', menuId);
+  more.append(toggle);
+  if (open) {
+    const menu = el('div', 'layout-menu');
+    menu.id = menuId;
+    menu.append(
+      layoutButton('', 'Rename', 'rename', () => renameLayout(l)),
+      layoutButton('', l.isDefault ? 'Remove default' : 'Set as default', 'default', () => layoutMenuDone(l, () => {
+        socket.emit('layouts:default', { id: l.isDefault ? null : l.id });
+      })),
+      layoutButton('danger', 'Delete', 'delete', () => layoutMenuDone(l, () => {
+        if (confirm(`Delete the layout "${l.name}"? This can't be undone.`)) socket.emit('layouts:delete', { id: l.id });
+      }))
+    );
+    more.append(menu);
+  }
+
+  row.append(star, name, load, more);
+  return row;
+}
+
+// Closes the ⋯ menu (focus back on its button), then does the action.
+function layoutMenuDone(l, action) {
+  layoutMenu = null;
+  layoutFocus = { id: l.id, role: 'more' };
+  renderLayouts();
+  action();
+}
+
+function renameLayout(l) {
+  layoutMenuDone(l, () => {
+    const name = prompt(`Rename "${l.name}" (up to ${MAX_LAYOUT_NAME} characters):`, l.name);
+    if (name === null || name.trim() === l.name) return;
+    const problem = layoutNameProblem(name, l.id);
+    if (problem) {
+      Sound.play('error');
+      return toast(problem, 'error');
+    }
+    socket.emit('layouts:rename', { id: l.id, name: name.trim() });
+  });
+}
+
+function loadLayout(l) {
+  if (!layoutStatus().show || state.ready[state.you]) return;
+  layoutLoadAt = performance.now();
+  selectedTray = null;
+  selectedSquare = null;
+  socket.emit('layouts:load', { id: l.id });
+}
+
+// The ⋯ menu closes on a click elsewhere or on Escape.
+document.addEventListener('click', (e) => {
+  if (layoutMenu && !e.target.closest('.layout-more')) {
+    layoutMenu = null;
+    renderLayouts();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !layoutMenu) return;
+  layoutFocus = { id: layoutMenu, role: 'more' };
+  layoutMenu = null;
+  renderLayouts();
+});
+
+// Save dialog: a new name, or a layout to overwrite. At the 5-layout cap only overwriting is possible,
+// and the overwritten layout keeps its name (rename it from its ⋯ menu).
+function openSaveLayout() {
+  if (!layoutStatus().canSave) return;
+  layoutMenu = null;
+  renderLayouts();
+  const full = layouts.length >= MAX_LAYOUTS;
+  savePrefill = '';
+  $('saveLayoutFull').classList.toggle('hidden', !full);
+  $('saveLayoutNameField').classList.toggle('hidden', full);
+  $('saveLayoutChoices').classList.toggle('hidden', !layouts.length);
+  $('saveLayoutName').value = '';
+  $('saveLayoutError').textContent = '';
+  const box = $('saveLayoutOptions');
+  box.innerHTML = '';
+  const option = (id, text, checked) => {
+    const label = el('label', 'layout-choice');
+    const radio = el('input');
+    radio.type = 'radio';
+    radio.name = 'saveLayoutTarget';
+    radio.value = id;
+    radio.checked = checked;
+    radio.addEventListener('change', () => pickSaveTarget(id));
+    label.append(radio, el('span', '', text));
+    box.append(label);
+  };
+  if (!full) option('', 'A new layout', true);
+  for (const l of layouts) option(l.id, `Replace “${l.name}”`, false);
+  $('saveLayoutDialog').showModal();
+  (full ? box.querySelector('input') : $('saveLayoutName')).focus();
+}
+
+// Picking a layout to replace fills in its name, unless the player already typed their own.
+function pickSaveTarget(id) {
+  const input = $('saveLayoutName');
+  const l = layouts.find((x) => x.id === id);
+  const next = l ? l.name : '';
+  if (!input.value.trim() || input.value === savePrefill) input.value = next;
+  savePrefill = next;
+}
+
+function submitSaveLayout(e) {
+  e.preventDefault();
+  const fail = (text, focus) => {
+    Sound.play('error');
+    $('saveLayoutError').textContent = text;
+    if (focus) focus.focus();
+  };
+  if (!layoutStatus().canSave) return fail('You can only save during setup, with all 21 pieces placed and before you click Ready.');
+  const picked = $('saveLayoutOptions').querySelector('input:checked');
+  const replaceId = picked ? picked.value : '';
+  const target = replaceId ? layouts.find((l) => l.id === replaceId) : null;
+  const full = layouts.length >= MAX_LAYOUTS;
+  if (replaceId && !target) return fail('That layout was just deleted. Pick another.');
+  if (full && !target) return fail('Pick a layout to replace.', $('saveLayoutOptions').querySelector('input'));
+  const name = full ? target.name : $('saveLayoutName').value.trim();
+  const problem = layoutNameProblem(name, target ? target.id : null);
+  if (problem) return fail(problem, $('saveLayoutName'));
+  socket.emit('layouts:save', target ? { name, replaceId: target.id } : { name });
+  $('saveLayoutDialog').close();
+}
+
+$('saveLayoutBtn').addEventListener('click', openSaveLayout);
+$('saveLayoutForm').addEventListener('submit', submitSaveLayout);
+$('saveLayoutCancel').addEventListener('click', () => $('saveLayoutDialog').close());
+
 // ---------- state updates: render, then animate and play sounds for what changed ----------
 
 const sameMove = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -398,8 +649,10 @@ function react(prev, before) {
 
   // setup sounds
   if (state.phase === 'setup' && !newGame) {
-    if (setupBurst) Sound.play('shuffle');
-    else if (placedNow !== placedBefore || movedInSetup(prev)) Sound.play('place');
+    const changed = placedNow !== placedBefore || movedInSetup(prev);
+    const loaded = changed && layoutJustLoaded();
+    if (setupBurst || loaded) Sound.play('shuffle');
+    else if (changed) Sound.play('place');
     if (state.ready[me] && !prev.ready[me]) Sound.play('select');
   }
   if (newGame) {
@@ -499,6 +752,7 @@ function render() {
   renderLog();
   renderChat();
   renderRankFocus();
+  renderLayouts();
   tick();
   const myTurn = state.phase === 'playing' && state.turn === state.you;
   $('boardWrapper').classList.toggle('my-turn', myTurn);

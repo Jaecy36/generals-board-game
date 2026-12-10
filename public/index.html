@@ -129,6 +129,15 @@
 
       <div class="game-area">
         <aside class="sidebar-left">
+          <section id="layoutsPanel" class="panel layouts-panel hidden" aria-labelledby="layoutsTitle">
+            <h3 id="layoutsTitle" class="panel-title">Your layouts</h3>
+            <ul id="layoutList" class="layout-list"></ul>
+            <div class="layout-foot">
+              <button id="saveLayoutBtn" class="btn ghost small" type="button">Save current layout</button>
+              <span id="layoutCount" class="layout-count"></span>
+            </div>
+            <p id="layoutNote" class="hint layout-note hidden">Place all 21 pieces to save them as a layout.</p>
+          </section>
           <div id="setupPanel" class="panel">
             <h3 class="panel-title">Your army</h3>
             <p class="hint">Pick a piece, then a square on your three rows. Click a placed piece to move or swap it; double-click to take it back.</p>
@@ -242,6 +251,27 @@
       <div class="button-row">
         <button id="upgradeCancel" class="btn ghost" type="button">Cancel</button>
         <button id="upgradeSubmit" class="btn primary" type="submit">Add password</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- SAVE LAYOUT -->
+  <dialog id="saveLayoutDialog" class="rules account-dialog" aria-labelledby="saveLayoutTitle">
+    <form id="saveLayoutForm" class="auth-form" novalidate>
+      <h2 id="saveLayoutTitle">Save layout</h2>
+      <p id="saveLayoutFull" class="hint hidden">You have 5 layouts, the most you can keep. Pick one to replace; it keeps its name.</p>
+      <div id="saveLayoutNameField" class="field">
+        <label class="field-label" for="saveLayoutName">Name</label>
+        <input id="saveLayoutName" type="text" maxlength="24" autocomplete="off" spellcheck="false" />
+      </div>
+      <fieldset id="saveLayoutChoices" class="layout-choices">
+        <legend class="field-label">Save as</legend>
+        <div id="saveLayoutOptions" class="layout-options"></div>
+      </fieldset>
+      <p id="saveLayoutError" class="form-error" role="alert"></p>
+      <div class="button-row">
+        <button id="saveLayoutCancel" class="btn ghost" type="button">Cancel</button>
+        <button class="btn primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
