@@ -195,6 +195,7 @@ socket.on('joined', ({ code, color }) => {
 
 socket.on('problem', (message) => {
   Sound.play('error');
+  layoutLoadAt = 0; // a refused Load must not make the next placement play the shuffle sound
   if (pendingJoin && state) returnToLobby(); // rejoining failed: that game is gone
   if (pendingJoin || !state) lobbyStatus(message);
   else toast(message, 'error');

@@ -645,6 +645,14 @@ body[data-color='red'] .board-wrapper.my-turn { --glow: rgba(240, 82, 79, 0.55);
 .layout-star { color: var(--brass-hi); font-size: 0.85rem; text-align: center; }
 .layout-name { font-family: var(--font-ui); font-weight: 600; font-size: 0.95rem; letter-spacing: 0.03em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layout-row .btn.small { padding: 4px 8px; font-size: 0.78rem; }
+/* the sidebar is narrow: name on its own line, Load and ⋯ under it */
+@media (min-width: 761px) {
+  .layout-row { grid-template-columns: 12px minmax(0, 1fr) auto auto; grid-template-areas: 'star name name name' '. . load more'; row-gap: 4px; }
+  .layout-star { grid-area: star; }
+  .layout-name { grid-area: name; white-space: normal; overflow-wrap: anywhere; }
+  .layout-row > .btn { grid-area: load; }
+  .layout-row > .layout-more { grid-area: more; }
+}
 .layout-more { position: relative; }
 .layout-row .layout-more-btn { min-width: 30px; letter-spacing: 0; }
 .layout-more-btn[aria-expanded='true'] { border-color: var(--brass); color: var(--brass-hi); }
