@@ -115,7 +115,7 @@ function fileStore(dir) {
     async init() {
       fs.mkdirSync(dir, { recursive: true });
       if (isFileLocked(dir) && lockPid(dir) !== process.pid) {
-        throw new Error('Another server is using this data folder (server.lock). Stop it first.');
+        throw new Error(`Another server is using this data folder (${lockPath(dir)}). Stop it first, or delete that file if no server is running.`);
       }
       try {
         const data = JSON.parse(fs.readFileSync(file, 'utf8'));
