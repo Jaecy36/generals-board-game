@@ -857,6 +857,11 @@ body[data-color='red'] { --team: var(--red); --enemy-team: var(--blue); }
   .game-area { grid-template-columns: 200px minmax(0, 1fr); }
   .sidebar-right { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
 }
+@media (max-width: 1080px) {
+  /* the account controls need the room: brand on one row, buttons on the next */
+  .site-header { flex-wrap: wrap; gap: 10px; }
+  .header-actions { width: 100%; }
+}
 @media (max-width: 760px) {
   .game-area { grid-template-columns: 1fr; }
   .board-wrapper { order: -1; }

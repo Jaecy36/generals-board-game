@@ -91,15 +91,16 @@ const Account = (() => {
       notify(res.error, 'error');
       return;
     }
-    setStatus('Signed out.');
     setUser(null);
+    setStatus('Signed out.'); // after the card is shown, so screen readers announce it
   }
 
   // The server ended this session (signed out elsewhere, password reset, guest released).
   function signedOutByServer(message) {
     if (!user) return;
-    setStatus(message || "You've been signed out.", 'error');
+    if ($('upgradeDialog').open) $('upgradeDialog').close();
     setUser(null);
+    setStatus(message || "You've been signed out.", 'error');
   }
 
   // ---------- add a password (guests) ----------

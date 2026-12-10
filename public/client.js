@@ -186,6 +186,7 @@ socket.on('joined', ({ code, color }) => {
 
 socket.on('problem', (message) => {
   Sound.play('error');
+  if (pendingJoin && state) returnToLobby(); // rejoining failed: that game is gone
   if (pendingJoin || !state) lobbyStatus(message);
   else toast(message, 'error');
   pendingJoin = null;
