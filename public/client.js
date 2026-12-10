@@ -1,4 +1,4 @@
-/* global io, FX, Sound */
+/* global io, FX, Sound, Account */
 const socket = io();
 
 const ROWS = 8;
@@ -57,24 +57,60 @@ $('soundBtn').addEventListener('click', () => {
 });
 syncSoundBtn();
 
-// ---------- identity & lobby ----------
-
-$('nameInput').value = localStorage.getItem('generals:name') || '';
-const myName = () => {
-  const n = $('nameInput').value.trim().slice(0, 20);
-  localStorage.setItem('generals:name', n);
-  return n;
-};
-const tokenKey = (code) => `generals:token:${code}`;
+// ---------- account & lobby ----------
+// Seats belong to the signed-in user (account or guest), so a refresh or a second device gets the seat
+// back by joining the same code. account.js owns sign-in; the socket must reconnect after any change so
+// the server reads the new session cookie.
 
 function lobbyStatus(text) {
   $('lobbyStatus').textContent = text;
 }
 
-function needName() {
-  lobbyStatus('Enter your callsign first: it is your name on the leaderboard.');
-  $('nameInput').focus();
+// Create and Join need an identity: the server refuses them otherwise.
+function syncLobbyLock() {
+  const signedIn = Boolean(Account.user);
+  $('createBtn').disabled = !signedIn;
+  $('joinBtn').disabled = !signedIn;
+  $('lockHint').classList.toggle('hidden', signedIn);
 }
+
+function needSignIn() {
+  lobbyStatus('Sign in or play as a guest first.');
+  (Account.user ? $('codeInput') : $('loginUser')).focus();
+}
+
+const gameInUrl = () => (new URLSearchParams(location.search).get('game') || '').trim().toUpperCase();
+
+function returnToLobby() {
+  state = null;
+  selectedTray = null;
+  selectedSquare = null;
+  pendingJoin = null;
+  const url = new URL(location.href);
+  url.searchParams.delete('game');
+  history.replaceState(null, '', url);
+  delete document.body.dataset.color;
+  document.title = 'Generals Online';
+  $('game').classList.add('hidden');
+  $('lobby').classList.remove('hidden');
+  lobbyStatus('');
+}
+
+function onAccountChange(user) {
+  if (!user && state) returnToLobby();
+  lobbyStatus('');
+  syncLobbyLock();
+  socket.disconnect();
+  socket.connect();
+  loadLeaderboard();
+}
+
+const accountReady = Account.init(onAccountChange, { notify: (text, kind) => toast(text, kind) })
+  .catch(() => null)
+  .then(() => {
+    syncLobbyLock();
+    loadLeaderboard(); // the "you" row needs to know who is signed in
+  });
 
 // Time controls come from the server so the lobby always matches what it supports.
 fetch('/api/time-controls').then((r) => r.json()).then(({ default: def, options }) => {
@@ -85,41 +121,60 @@ fetch('/api/time-controls').then((r) => r.json()).then(({ default: def, options 
 $('tcSelect').addEventListener('change', () => localStorage.setItem('generals:tc', $('tcSelect').value));
 
 $('createBtn').addEventListener('click', () => {
-  if (!myName()) return needName();
+  if (!Account.user) return needSignIn();
   lobbyStatus('Creating game…');
-  socket.emit('create', { name: myName(), timeControl: $('tcSelect').value });
+  socket.emit('create', { timeControl: $('tcSelect').value });
 });
 
 function joinCode(code) {
   code = String(code || '').trim().toUpperCase();
   if (!code) return lobbyStatus('Type the game code your friend sent you.');
-  const token = sessionStorage.getItem(tokenKey(code)) || localStorage.getItem(tokenKey(code));
-  if (!token && !myName()) return needName();
+  if (!Account.user) return needSignIn();
   pendingJoin = code;
   lobbyStatus(`Joining ${code}…`);
-  socket.emit('join', { code, name: myName(), token });
+  socket.emit('join', { code });
+}
+
+// Takes back a seat this user already holds; if they have none there, the server answers `invited`.
+function rejoin(code) {
+  pendingJoin = code;
+  socket.emit('join', { code, rejoinOnly: true });
 }
 
 $('joinBtn').addEventListener('click', () => joinCode($('codeInput').value));
 $('codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinCode($('codeInput').value); });
 
-// Invite links carry ?game=CODE; the token in storage gives you your seat back.
-const urlCode = new URLSearchParams(location.search).get('game');
-if (urlCode) $('codeInput').value = urlCode.toUpperCase();
+// Invite links carry ?game=CODE. If you already hold a seat there (refresh, another device) you get it
+// back; otherwise the lobby says you've been invited.
+if (gameInUrl()) $('codeInput').value = gameInUrl();
 
-socket.on('connect', () => {
-  if (state) return joinCode(state.code); // reconnecting after a dropped connection
-  if (!urlCode) return;
-  const code = urlCode.toUpperCase();
-  if (sessionStorage.getItem(tokenKey(code)) || localStorage.getItem(tokenKey(code))) return joinCode(code);
-  lobbyStatus(`You've been invited to game ${code}. Enter your callsign and click Join.`);
-  $('nameInput').focus();
+socket.on('connect', async () => {
+  await accountReady; // the sign-in check runs alongside the first connection
+  if (!Account.user) {
+    const code = gameInUrl();
+    if (code) lobbyStatus(`You've been invited to game ${code}. Sign in or play as a guest, then click Join.`);
+    return;
+  }
+  if (state) return rejoin(state.code); // reconnecting after a dropped connection
+  if (gameInUrl()) rejoin(gameInUrl());
 });
 
-socket.on('joined', ({ code, color, token }) => {
-  sessionStorage.setItem(tokenKey(code), token); // this tab
-  localStorage.setItem(tokenKey(code), token); // survives closing the browser
+socket.on('invited', ({ code }) => {
+  if (state) returnToLobby();
   pendingJoin = null;
+  $('codeInput').value = code;
+  lobbyStatus(`You've been invited to game ${code}. Click Join.`);
+});
+
+socket.on('signedOut', (message) => {
+  if (Account.user) return Account.signedOutByServer(message); // -> onAccountChange: lobby, fresh socket
+  returnToLobby();
+  socket.connect();
+});
+
+socket.on('joined', ({ code, color }) => {
+  pendingJoin = null;
+  lobbyStatus('');
   const url = new URL(location.href);
   url.searchParams.set('game', code);
   history.replaceState(null, '', url);
@@ -136,8 +191,11 @@ socket.on('problem', (message) => {
   pendingJoin = null;
 });
 
-socket.on('disconnect', () => {
-  if (state) showBanner('Connection lost. Reconnecting…', 'warn');
+socket.on('disconnect', (reason) => {
+  if (!state) return;
+  // The server only closes a playing socket itself when the same user opened this game somewhere else.
+  if (reason === 'io server disconnect') showBanner('This game was opened in another tab. Reload this page to play here.', 'warn');
+  else showBanner('Connection lost. Reconnecting…', 'warn');
 });
 
 $('copyLinkBtn').addEventListener('click', async () => {
@@ -183,17 +241,19 @@ function renderLeaderboard(box, players, limit) {
     box.append(el('p', 'empty', 'No games recorded yet. Finish a game to get on the board.'));
     return;
   }
-  const me = (localStorage.getItem('generals:name') || '').trim().toLowerCase();
+  const me = Account.user ? Account.user.username.toLowerCase() : null;
   const table = el('table');
   const head = el('tr');
   [['#'], ['Commander'], ['Pts'], ['W'], ['D'], ['L'], ['Win %', 'opt'], ['Streak', 'opt']].forEach(([t, cls]) => head.append(el('th', cls, t)));
   table.append(head);
   players.slice(0, limit).forEach((p, i) => {
     const games = p.wins + p.draws + p.losses;
-    const tr = el('tr', `${i < 3 ? `top${i + 1}` : ''}${p.name.toLowerCase() === me ? ' me' : ''}`);
+    const tr = el('tr', `${i < 3 ? `top${i + 1}` : ''}${p.username.toLowerCase() === me ? ' me' : ''}`);
+    const who = el('td', 'who', p.username);
+    if (p.guest) who.append(el('span', 'tag guest-tag', 'guest'));
     tr.append(
       el('td', '', String(i + 1)),
-      el('td', 'who', p.name),
+      who,
       el('td', 'pts', String(p.points)),
       el('td', '', String(p.wins)),
       el('td', '', String(p.draws)),
@@ -207,7 +267,6 @@ function renderLeaderboard(box, players, limit) {
 }
 
 socket.on('leaderboardChanged', loadLeaderboard);
-loadLeaderboard();
 
 // ---------- who beats whom (derived from the server's rules engine) ----------
 
@@ -372,6 +431,7 @@ function react(prev, before) {
   if (prev.phase !== 'over' && state.phase === 'over') {
     const delay = newMove && newMove.challenge ? 900 : 300;
     setTimeout(() => {
+      if (!state) return; // signed out and back in the lobby meanwhile
       const why = reasonText();
       if (state.winner === 'draw') {
         Sound.play('draw');

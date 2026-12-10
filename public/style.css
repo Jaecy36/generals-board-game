@@ -135,7 +135,22 @@ select option { background: var(--panel); color: var(--text); }
   color: transparent;
 }
 .brand p { margin: 4px 0 0; color: var(--muted); font-family: var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; font-size: 0.8rem; }
-.header-actions { display: flex; gap: 10px; align-items: center; }
+.header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; align-items: center; }
+
+/* signed-in account: name, guest tag, Add password, Sign out */
+.account-box { display: flex; align-items: center; gap: 8px; min-width: 0; padding-right: 12px; border-right: 1px solid var(--line); }
+.user-badge { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.user-name {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--brass-hi);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag.guest-tag { background: transparent; border: 1px solid var(--brass-dim); color: var(--brass); }
 
 /* ---------- lobby ---------- */
 .lobby {
@@ -184,6 +199,31 @@ select option { background: var(--panel); color: var(--text); }
 .join-row { display: flex; gap: 8px; }
 .join-row input { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: 0.3em; font-weight: 700; font-family: var(--font-ui); font-size: 1.1rem; }
 .status { color: #d1d5db; min-height: 1.2em; }
+.status.error, .form-error { color: #fde6b5; }
+.form-error { margin: 0; min-height: 1.2em; font-size: 0.9rem; }
+.form-error:not(:empty)::before, .status.error:not(:empty)::before { content: '⚠ '; color: var(--warn); }
+
+/* sign-in card */
+.auth-form { display: grid; gap: 10px; }
+.auth-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field { display: grid; gap: 6px; min-width: 0; }
+.field input, .guest-row input { width: 100%; min-width: 0; }
+.auth-buttons, .guest-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.auth-buttons .btn { flex: 1 1 auto; }
+.guest-row input { flex: 1 1 160px; width: auto; }
+.or-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-family: var(--font-ui); font-size: 0.78rem; letter-spacing: 0.16em; text-transform: uppercase; }
+.or-divider::before, .or-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.signin-card .status { margin: 0; }
+.signin-card .hint { margin: 0; }
+.signed-in-line { margin: 0; font-size: 1rem; }
+.lobby-card .signed-in-line { color: var(--text); }
+.signed-in-line strong { font-family: var(--font-ui); font-size: 1.15rem; letter-spacing: 0.04em; color: var(--brass-hi); }
+.signed-in .hint { margin: 0; }
+.hint.lock-hint { margin: -6px 0 -8px; }
+.account-dialog { max-width: 420px; }
+.account-dialog .auth-form h2 { margin: 0; }
+.account-dialog .hint { margin: 0; }
+.account-dialog input { width: 100%; }
 
 /* ---------- HUD ---------- */
 .hud {
@@ -651,6 +691,7 @@ body[data-color='red'] .pip.down { background: linear-gradient(160deg, #2d6fd6, 
 .leaderboard td.who { font-family: var(--font-ui); font-weight: 700; font-size: 1rem; letter-spacing: 0.03em; }
 .leaderboard tr.me td { background: rgba(212, 166, 74, 0.10); }
 .leaderboard tr.me td.who::after { content: 'you'; margin-left: 8px; font-size: 0.66rem; letter-spacing: 0.12em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; background: rgba(212, 166, 74, 0.25); color: var(--brass-hi); vertical-align: 2px; }
+.leaderboard td.who .guest-tag { margin-left: 8px; font-size: 0.62rem; padding: 0 6px; vertical-align: 2px; }
 .leaderboard .empty { color: var(--muted); font-size: 0.9rem; margin: 0; }
 .board-dialog { max-width: 760px; }
 
@@ -833,6 +874,12 @@ body[data-color='red'] { --team: var(--red); --enemy-team: var(--blue); }
   .site-header { flex-wrap: wrap; gap: 10px; }
   .header-actions { width: 100%; }
   .header-actions .btn { flex: 1; padding-left: 8px; padding-right: 8px; }
+  .account-box { flex-basis: 100%; padding: 0 0 10px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .account-box .user-badge { flex: 1; }
+  .header-actions .account-box .btn { flex: none; }
+  .lobby { padding: 18px; margin-top: 2vh; }
+  .auth-fields { grid-template-columns: 1fr; }
+  .guest-row .btn { flex: 1; }
   .score { padding: 0 8px; font-size: 1.15rem; }
   .player { gap: 5px; padding: 8px 6px; }
   .pname { font-size: 0.95rem; }
