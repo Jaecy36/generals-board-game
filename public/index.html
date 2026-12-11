@@ -24,6 +24,11 @@
         </div>
       </div>
       <div class="header-actions">
+        <div id="accountBox" class="account-box hidden">
+          <span id="userBadge" class="user-badge"><span class="sr-only">Signed in as </span><span id="userName" class="user-name"></span><span id="userGuest" class="tag guest-tag hidden">guest</span></span>
+          <button id="addPwBtn" class="btn ghost small hidden" type="button">Add password</button>
+          <button id="signOutBtn" class="btn ghost small" type="button">Sign out</button>
+        </div>
         <button id="soundBtn" class="icon-btn" type="button" aria-pressed="true" title="Sound on/off">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z" /><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /><path class="mute" d="M16 9l5 6M21 9l-5 6" /></svg>
           <span class="sr-only">Sound</span>
@@ -39,25 +44,54 @@
         <h2>Command your army. Outwit your friend.</h2>
         <p>21 pieces each, ranks hidden from the enemy. Challenge, bluff and capture the Flag.</p>
       </div>
-      <div class="lobby-row">
-        <label for="nameInput">Callsign</label>
-        <input id="nameInput" type="text" maxlength="20" placeholder="e.g. Alex" autocomplete="nickname" required />
-        <p class="hint">Your name on the all-time leaderboard. Use the same callsign every time to keep your record.</p>
+      <div id="signinCard" class="lobby-card signin-card hidden">
+        <h3>Sign in</h3>
+        <form id="loginForm" class="auth-form" novalidate>
+          <div class="auth-fields">
+            <div class="field">
+              <label class="field-label" for="loginUser">Username</label>
+              <input id="loginUser" type="text" maxlength="20" autocomplete="username" autocapitalize="off" spellcheck="false" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="loginPass">Password</label>
+              <input id="loginPass" type="password" maxlength="200" autocomplete="current-password" />
+            </div>
+          </div>
+          <div class="auth-buttons">
+            <button id="loginBtn" class="btn primary" type="submit">Sign in</button>
+            <button id="registerBtn" class="btn ghost" type="button">Create account</button>
+          </div>
+        </form>
+        <div class="or-divider" role="separator"><span>or</span></div>
+        <form id="guestForm" class="auth-form" novalidate>
+          <label class="field-label" for="guestName">Guest name</label>
+          <div class="guest-row">
+            <input id="guestName" type="text" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <button id="guestBtn" class="btn ghost" type="submit">Play as guest</button>
+          </div>
+        </form>
+        <p class="hint">Usernames are 3 to 20 letters, numbers, - or _. Passwords need at least 8 characters. A guest name lives only in this browser and is released after 30 days without a game; add a password any time to keep it.</p>
+        <p id="authStatus" class="status" role="status" aria-live="polite"></p>
       </div>
+      <div id="signedInCard" class="lobby-card signed-in hidden">
+        <p class="signed-in-line">Signed in as <strong id="signedInName"></strong> <span id="signedInGuest" class="tag guest-tag hidden">guest</span></p>
+        <p id="guestNote" class="hint hidden">Guest names are released after 30 days without a game. Use Add password at the top to keep yours as a full account.</p>
+      </div>
+      <p id="lockHint" class="hint lock-hint">Sign in or play as a guest to create or join a game.</p>
       <div class="lobby-actions">
         <div class="lobby-card">
           <h3>New game</h3>
           <p>Create a game and send the invite link to a friend.</p>
           <label class="field-label" for="tcSelect">Time control</label>
           <select id="tcSelect"></select>
-          <button id="createBtn" class="btn primary" type="button">Create game</button>
+          <button id="createBtn" class="btn primary" type="button" disabled>Create game</button>
         </div>
         <div class="lobby-card">
           <h3>Join a friend</h3>
           <p>Open their invite link, or type the 5-letter code.</p>
           <div class="join-row">
             <input id="codeInput" type="text" maxlength="5" placeholder="CODE" autocomplete="off" />
-            <button id="joinBtn" class="btn primary" type="button">Join</button>
+            <button id="joinBtn" class="btn primary" type="button" disabled>Join</button>
           </div>
         </div>
       </div>
@@ -95,6 +129,15 @@
 
       <div class="game-area">
         <aside class="sidebar-left">
+          <section id="layoutsPanel" class="panel layouts-panel hidden" aria-labelledby="layoutsTitle">
+            <h3 id="layoutsTitle" class="panel-title">Your layouts</h3>
+            <ul id="layoutList" class="layout-list"></ul>
+            <div class="layout-foot">
+              <button id="saveLayoutBtn" class="btn ghost small" type="button">Save current layout</button>
+              <span id="layoutCount" class="layout-count"></span>
+            </div>
+            <p id="layoutNote" class="hint layout-note hidden">Place all 21 pieces to save them as a layout.</p>
+          </section>
           <div id="setupPanel" class="panel">
             <h3 class="panel-title">Your army</h3>
             <p class="hint">Pick a piece, then a square on your three rows. Click a placed piece to move or swap it; double-click to take it back.</p>
@@ -167,13 +210,14 @@
     <form method="dialog"><button class="btn ghost small close" type="submit">Close</button></form>
     <h2>How to play</h2>
     <ol>
-      <li><strong>Setup.</strong> Place all 21 pieces on your first three rows (6 squares stay empty). Your opponent can't see your ranks, ever, until the game ends.</li>
+      <li><strong>Setup.</strong> Place all 21 pieces on your first three rows (6 squares stay empty). Your opponent can't see your ranks, ever, until the game ends. You can save up to 5 layouts (names of 1 to 24 characters) and mark one as your default: it is placed for you when setup begins and after a rematch, and you can Load any other.</li>
       <li><strong>Move.</strong> Take turns moving one piece one square forward, back, left or right. No diagonals.</li>
       <li><strong>Challenge.</strong> Move onto an enemy piece to challenge it. The higher rank wins and the loser is removed. Equal ranks are both removed. You only learn whether you won or lost, not what you fought.</li>
       <li><strong>Win</strong> by capturing the enemy Flag, or by moving your Flag to the opponent's back row. If an enemy piece is right beside it (not diagonally) when it arrives, it must survive one more turn.</li>
       <li><strong>Draws.</strong> 50 moves each without a challenge is a draw. You can't repeat the same position a third time. You can offer a draw or resign at any time.</li>
-      <li><strong>Clocks.</strong> The game creator picks a time control. Each player has a clock that runs only on their turn and gains a few seconds after every move; if yours reaches zero, you lose. Setup also has a time limit once both players are in: when it runs out, your remaining pieces are placed at random and you are made ready.</li>
-      <li><strong>Leaderboard.</strong> Every finished game counts toward the all-time leaderboard under your callsign: win 3 points, draw 1, loss 0. Games that end during setup don't count.</li>
+      <li><strong>Clocks.</strong> The game creator picks a time control. Each player has a clock that runs only on their turn and gains a few seconds after every move; if yours reaches zero, you lose. Setup also has a time limit once both players are in: when it runs out, your default layout is placed first (only on free squares, for pieces not yet placed), then any pieces still left are placed at random, and you are made ready.</li>
+      <li><strong>Leaderboard.</strong> Every finished game counts toward the all-time leaderboard under your username: win 3 points, draw 1, loss 0. Games that end during setup don't count.</li>
+      <li><strong>Accounts.</strong> Create an account with a username and a password, or play as a guest with just a name. Your seat belongs to you, so after a refresh or on another device you get it back. A guest name is released after 30 days without a game; use Add password to turn a guest into a full account and keep the name, record and layouts.</li>
     </ol>
     <h3>Who beats whom</h3>
     <table>
@@ -189,13 +233,54 @@
   <dialog id="boardDialog" class="rules board-dialog">
     <form method="dialog"><button class="btn ghost small close" type="submit">Close</button></form>
     <h2>Leaderboard</h2>
-    <p class="hint">All-time record for every callsign. Win 3 points, draw 1, loss 0. Ties are split by wins, then fewest losses.</p>
+    <p class="hint">All-time record for every player. Guests are tagged. Win 3 points, draw 1, loss 0. Ties are split by wins, then fewest losses.</p>
     <div id="fullBoard" class="leaderboard"></div>
+  </dialog>
+
+  <!-- ADD PASSWORD (guests) -->
+  <dialog id="upgradeDialog" class="rules account-dialog" aria-labelledby="upgradeTitle">
+    <form id="upgradeForm" class="auth-form" novalidate>
+      <h2 id="upgradeTitle">Add a password</h2>
+      <p class="hint">Keep <strong id="upgradeName"></strong> as a full account: same name, same record, same layouts. You can then sign in on any device.</p>
+      <input id="upgradeUser" type="text" autocomplete="username" hidden readonly />
+      <label class="field-label" for="upgradePass">New password</label>
+      <input id="upgradePass" type="password" maxlength="200" autocomplete="new-password" aria-describedby="upgradeRule" />
+      <label class="field-label" for="upgradeConfirm">Type it again</label>
+      <input id="upgradeConfirm" type="password" maxlength="200" autocomplete="new-password" />
+      <p id="upgradeRule" class="hint">At least 8 characters.</p>
+      <p id="upgradeError" class="form-error" role="alert"></p>
+      <div class="button-row">
+        <button id="upgradeCancel" class="btn ghost" type="button">Cancel</button>
+        <button id="upgradeSubmit" class="btn primary" type="submit">Add password</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- SAVE LAYOUT -->
+  <dialog id="saveLayoutDialog" class="rules account-dialog" aria-labelledby="saveLayoutTitle">
+    <form id="saveLayoutForm" class="auth-form" novalidate>
+      <h2 id="saveLayoutTitle">Save layout</h2>
+      <p id="saveLayoutFull" class="hint hidden">You have 5 layouts, the most you can keep. Pick one to replace; it keeps its name.</p>
+      <div id="saveLayoutNameField" class="field">
+        <label class="field-label" for="saveLayoutName">Name</label>
+        <input id="saveLayoutName" type="text" maxlength="24" autocomplete="off" spellcheck="false" />
+      </div>
+      <fieldset id="saveLayoutChoices" class="layout-choices">
+        <legend class="field-label">Save as</legend>
+        <div id="saveLayoutOptions" class="layout-options"></div>
+      </fieldset>
+      <p id="saveLayoutError" class="form-error" role="alert"></p>
+      <div class="button-row">
+        <button id="saveLayoutCancel" class="btn ghost" type="button">Cancel</button>
+        <button class="btn primary" type="submit">Save</button>
+      </div>
+    </form>
   </dialog>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="sound.js"></script>
   <script src="fx.js"></script>
+  <script src="account.js"></script>
   <script src="client.js"></script>
 </body>
 </html>

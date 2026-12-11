@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/game.test.js test/store.test.js"
+    "test": "node --test test/game.test.js test/store.test.js test/auth.test.js test/server.test.js test/reset-password.test.js",
+    "reset-password": "node scripts/reset-password.js"
   },
   "engines": {
     "node": ">=18"
@@ -15,6 +16,7 @@
     "socket.io": "^4.7.2"
   },
   "devDependencies": {
-    "pg-mem": "^3.0.14"
+    "pg-mem": "^3.0.14",
+    "socket.io-client": "^4.8.4"
   }
 }

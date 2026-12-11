@@ -72,9 +72,22 @@ There's a mute toggle in the header, and the setting is remembered. Audio starts
 - **Leaderboard**: a "Hall of fame" card (top 10) in the lobby and a full table in a dialog from the header.
   The top three ranks are gold, silver and bronze; your own row is tinted brass with a "you" tag.
 
+## Accounts and layouts (v0.4)
+- **Sign-in card.** Shown in the lobby until you are signed in, in the same gunmetal panel style. Username and
+  password with **Sign in** and **Create account** buttons, then a separate guest row (name and **Play as guest**).
+  Create and join stay locked, with a hint, until you are signed in.
+- **Header account controls.** Your name with a small `guest` tag if you are one, an **Add password** button (guests
+  only) and **Sign out**. Buttons are brass-outlined ghost buttons like the rest of the header. Guest sign-out asks
+  for confirmation. Add password and the layout Save name open as small dialogs in the same style.
+- **Setup layouts panel.** A list of up to 5 saved layouts. The default has a brass **★**. Each row has **Load** and a
+  **⋯** menu (set or remove default, rename, delete), plus a **Save current layout** button that opens the name dialog. In the narrow
+  sidebar each row takes two lines: the name on its own line, the buttons below. Load and Save are disabled once you
+  are Ready (the ⋯ menu still works).
+
 ## Code
 - `public/sound.js`: a small synth with `Sound.play(name)` and mute handling.
 - `public/fx.js`: FLIP move animation, ghost tiles for eliminated pieces, a particle canvas (sparks, dust,
   confetti), floating text and the title overlays.
+- `public/account.js`: the sign-in card, header account controls and Add password. The layouts panel is in `client.js`.
 - `client.js` takes a snapshot of the board before each update and works out what happened (move, challenge,
   phase change, turn change), then calls FX and Sound. It needs no server changes.
