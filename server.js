@@ -432,26 +432,33 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
   }
 
   // A user changed their name (POST /api/auth/rename): their sockets act under the new one from now on, and
-  // every room they are in shows it at once: member and seat (one record), their past chat lines, an open
-  // invitation to them. Room members are told who became whom, then get the new state. Game log lines already
-  // written keep the name they were written with.
+  // every room shows it at once. Where they are a member: member and seat (one record) and an open invitation
+  // to them; the members are told who became whom. In every room, member or not: their past chat lines (the old
+  // name is free at once, so lines left under it must not look like someone else's). Each room that changed gets
+  // the new state, and every open leaderboard reloads. Game log lines already written keep the old name.
   function renameLive(user) {
     for (const s of io.sockets.sockets.values()) {
       if (s.data.user && s.data.user.id === user.id) s.data.user = user;
     }
     for (const room of rooms.values()) {
-      const m = room.members.get(user.id);
-      if (!m) continue;
-      const from = m.username;
-      m.username = user.username;
-      m.guest = user.guest;
-      for (const line of room.chat) if (line.userId === user.id) line.name = user.username;
-      if (room.invite && room.invite.toUserId === user.id) room.invite.toName = user.username;
-      for (const other of room.members.values()) {
-        if (other.socketId) io.to(other.socketId).emit('renamed', { from, to: user.username });
+      let changed = false;
+      for (const line of room.chat) {
+        if (line.userId === user.id) { line.name = user.username; changed = true; }
       }
-      broadcast(room);
+      const m = room.members.get(user.id);
+      if (m) {
+        const from = m.username;
+        m.username = user.username;
+        m.guest = user.guest;
+        if (room.invite && room.invite.toUserId === user.id) room.invite.toName = user.username;
+        for (const other of room.members.values()) {
+          if (other.socketId) io.to(other.socketId).emit('renamed', { from, to: user.username });
+        }
+        changed = true;
+      }
+      if (changed) broadcast(room);
     }
+    io.emit('leaderboardChanged');
   }
 
   // Who is on each socket: read from the session cookie once, on connect.

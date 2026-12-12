@@ -168,6 +168,25 @@ test('parallel sign-ups cannot get past the limit', async () => {
   }
 });
 
+test('parallel renames cannot get past the sign-up limit', async () => {
+  const r = await startServer(); // the real limits: 10 an hour
+  try {
+    const cookies = [];
+    for (let i = 0; i < 5; i++) cookies.push((await r.post('/api/auth/guest', { username: `Par${i}` })).cookie);
+    // A slow session read (as with a remote database) opens the window between the check and the count.
+    const getSession = r.store.getSession.bind(r.store);
+    r.store.getSession = async (...args) => { await new Promise((res) => setTimeout(res, 30)); return getSession(...args); };
+    const all = await Promise.all(Array.from({ length: 10 }, (_, i) =>
+      r.post('/api/auth/rename', { username: `Para${i}` }, cookies[i % 5])));
+    const counts = {};
+    for (const res of all) counts[res.status] = (counts[res.status] || 0) + 1;
+    assert.equal(counts[429], 5, `5 of 10 over the limit, got ${JSON.stringify(counts)}`);
+    assert.ok(all.every((res) => [200, 403, 429].includes(res.status)));
+  } finally {
+    await r.close();
+  }
+});
+
 test('a taken name does not count against the sign-up limit', async () => {
   const r = await startServer();
   try {
@@ -351,6 +370,10 @@ test('change your username once', async () => {
   const odd = await h.post('/api/auth/rename', { username: 'no spaces' }, reg.cookie);
   assert.equal(odd.status, 400);
   assert.deepEqual(odd.json, { error: 'Username can only use letters, numbers, - and _.' });
+  const same = await h.post('/api/auth/rename', { username: ' Before ' }, reg.cookie);
+  assert.equal(same.status, 400);
+  assert.deepEqual(same.json, { error: "That's already your username." });
+  assert.equal((await h.get('/api/auth/me', reg.cookie)).json.user.canRename, true, 'the same name does not use up the change');
   const taken = await h.post('/api/auth/rename', { username: 'ALEX' }, reg.cookie);
   assert.equal(taken.status, 409);
   assert.deepEqual(taken.json, { error: 'That username is taken.' });
@@ -360,8 +383,11 @@ test('change your username once', async () => {
   const ids = { before: (await h.store.getUserByName('Before')).id, foil: (await h.store.getUserByName('Foil')).id };
   assert.equal(await h.store.record({ blue: ids.before, red: ids.foil, winner: 'blue' }), true);
 
+  const watcher = await h.connect(null);
+  const lbChanged = next(watcher, 'leaderboardChanged');
   const ok = await h.post('/api/auth/rename', { username: ' After ' }, reg.cookie);
   assert.equal(ok.status, 200);
+  await lbChanged; // every open leaderboard reloads and shows the new name
   assert.deepEqual(ok.json, { user: { username: 'After', guest: false, skin: 'command', canRename: false } });
   assert.deepEqual((await h.get('/api/auth/me', reg.cookie)).json, ok.json, 'the session carries on under the new name');
   const again = await h.post('/api/auth/rename', { username: 'Later' }, reg.cookie);
@@ -416,6 +442,23 @@ test('a rename shows at once in the rooms you are in', async () => {
   assert.equal((await rejoined).seats.red.name, 'Renata');
   await quiet();
   assert.equal(h.srv.rooms.get(code).seats.red.username, 'Renata');
+});
+
+test('a rename also renames your chat lines in rooms you have left', async () => {
+  const lea = await guest('Leaver');
+  const { a, b, code } = await startGame(lea);
+  const said = stateWhere(a, (st) => st.chat.some((c) => c.text === 'bye'));
+  b.emit('chat', { text: 'bye' });
+  await said;
+  const gone = stateWhere(a, (st) => !st.seats.red);
+  b.emit('leaveRoom');
+  await next(b, 'left');
+  await gone;
+  assert.equal(h.srv.rooms.get(code).members.size, 1);
+  const renamed = stateWhere(a, (st) => st.chat.some((c) => c.text === 'bye' && c.name === 'Departed'));
+  assert.equal((await h.post('/api/auth/rename', { username: 'Departed' }, lea)).status, 200);
+  const st = await renamed;
+  assert.ok(!st.chat.some((c) => c.name === 'Leaver'), 'the freed name is on no old line');
 });
 
 test('a rename updates an open invitation', async () => {

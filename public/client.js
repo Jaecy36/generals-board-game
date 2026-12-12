@@ -141,7 +141,13 @@ function onAccountChange(user) {
 
 const accountReady = Account.init(onAccountChange, {
   notify: (text, kind) => toast(text, kind),
-  onRename: () => loadLeaderboard() // the "you" row follows the new name
+  // The server sends the room's new state before the HTTP reply, so that render still had the old name: draw
+  // again now that Account.user has the new one (the room panel's key includes it, so the "you" tag comes back),
+  // and reload the leaderboard so its "you" row follows too.
+  onRename: () => {
+    loadLeaderboard();
+    if (state) render();
+  }
 })
   .catch(() => null)
   .then(() => {

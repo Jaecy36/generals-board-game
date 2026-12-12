@@ -135,17 +135,21 @@ function accountRoutes(store, { loginLimiter, signupLimiter }, { onRename = () =
     res.json({ user: publicUser({ ...found.user, skin }) });
   }));
 
-  // The one change of username. Same rules as a new name; counts against the sign-up limit (taken back if the
-  // name is taken, as for a new user). The log line names the user id only.
+  // The one change of username. Same rules as a new name; counts against the sign-up limit like a new user:
+  // the name is checked synchronously and the attempt counted before the first await, so parallel requests
+  // can't all slip past the limit, and the count is taken back if the name is taken. Your own name, spelled
+  // exactly the same, is refused without using up the change (a change of letter case is a real change).
+  // The log line names the user id only.
   router.post('/rename', wrap(async (req, res) => {
     const wait = signupLimiter.retryAfter(req.ip);
     if (wait) return tooMany(res, wait);
-    const found = await userFromCookie(store, req.headers.cookie);
-    if (!found) return res.status(401).json({ error: 'Sign in first.' });
-    if (found.user.renamedAt) return res.status(403).json({ error: USED });
     const name = A.cleanUsername(body(req).username);
     if (name.error) return res.status(400).json({ error: name.error });
     signupLimiter.hit(req.ip);
+    const found = await userFromCookie(store, req.headers.cookie);
+    if (!found) return res.status(401).json({ error: 'Sign in first.' });
+    if (found.user.renamedAt) return res.status(403).json({ error: USED });
+    if (name.username === found.user.username) return res.status(400).json({ error: "That's already your username." });
     const result = await store.renameUser(found.user.id, name.username);
     if (!result) return res.status(401).json({ error: 'Sign in first.' });
     if (result.used) return res.status(403).json({ error: USED });
