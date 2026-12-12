@@ -210,6 +210,13 @@ Takeaways from a short research pass (December 2026); nothing is copied from any
   [Kent Archaeological Society: iron-bound chests](https://kentarchaeology.org.uk/journal/136/study-medieval-iron-bound-chests-domed-standard-chests-kent)).
   Here: the board's iron frame with a row of studs, and the rivets on the button plates.
 
+## Piece faces and landscape play (v0.6)
+- **Our own art, drawn by code.** `public/pieces.js` draws every rank's face as a 50×33 SVG from a few shapes (star, eagle, oak leaf, bar, chevron, eye, flag; crown, sword, tower, shield for Keep) and one style per skin. No image files, nothing to license; changing a face is a one-line edit. The web-sourced PNG tiles are gone.
+- **Same logic in every skin**, so a player can switch skins without relearning: stars or crown-and-pips for generals, eagle or crossed swords for colonel, silver leaf (outline in Field Manual) for lieutenant colonel, gold leaf (solid) for major, bars or pales for captain and lieutenants (silver/outline = 1st, gold/solid = 2nd), chevrons for sergeant and private, an eye for the spy, a flag or banner for the flag. The rank word is printed on the face and the rank badge stays on the tile.
+- **Command:** brass insignia on a dark steel plate, brass label strip. **Field Manual:** black ink on khaki card, double printed rule, typewriter label; gold prints solid, silver as an outline. **Keep:** a painted shield on parchment; tinctures are sable, vert, purpure, or and argent, never red or blue (those mean teams).
+- **Faces use system fonts only**: an SVG used as an image can't load web fonts.
+- **Landscape on touch screens.** A touch device held upright sees "Turn your device sideways" instead of the board (the lobby still works upright). Where the browser can lock orientation (Android Chrome, fullscreen only) a button opens the fullscreen battle view locked to landscape; iPhones can't lock, so the notice asks the player to turn the phone. On short, wide screens the site header goes, the top bar is one line, the board is sized to the height and stays in view, and the rest scrolls in a column on its right (the tray first while placing pieces, the buttons first in battle).
+
 ## Code
 - `public/sound.js`: a small synth with `Sound.play(name)` and mute handling.
 - `public/fx.js`: FLIP move animation, ghost tiles for eliminated pieces, a particle canvas (sparks, dust,

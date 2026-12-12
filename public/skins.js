@@ -76,6 +76,7 @@ const Skins = (() => {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', THEME[id]);
     syncMenu();
+    document.dispatchEvent(new CustomEvent('skinchange', { detail: id })); // pieces.js redraws the piece faces
     if (save) {
       if (signedIn()) {
         unsavedPick = false;

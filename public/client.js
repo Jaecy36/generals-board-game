@@ -1,4 +1,4 @@
-/* global io, FX, Sound, Account, ORDER, nextHeldType */
+/* global io, FX, Sound, Account, ORDER, nextHeldType, Pieces */
 const socket = io();
 
 const ROWS = 8;
@@ -8,23 +8,28 @@ const SETUP_ROWS = { blue: [0, 1, 2], red: [5, 6, 7] };
 const BACK_ROW = { blue: 7, red: 0 };
 
 const PIECES = {
-  general5: { label: '5★ General', badge: '5★', img: 'G5.png' },
-  general4: { label: '4★ General', badge: '4★', img: 'G4.png' },
-  general3: { label: '3★ General', badge: '3★', img: 'G3.png' },
-  general2: { label: '2★ General', badge: '2★', img: 'G2.png' },
-  general1: { label: '1★ General', badge: '1★', img: 'G1.png' },
-  colonel: { label: 'Colonel', badge: 'COL', img: 'CL.png' },
-  lt_colonel: { label: 'Lt. Colonel', badge: 'LTC', img: 'LtCol.png' },
-  major: { label: 'Major', badge: 'MAJ', img: 'Major.png' },
-  captain: { label: 'Captain', badge: 'CPT', img: 'CAPT.png' },
-  lieutenant1: { label: '1st Lieutenant', badge: '1LT', img: '1LT.png' },
-  lieutenant2: { label: '2nd Lieutenant', badge: '2LT', img: '2LT.png' },
-  sergeant: { label: 'Sergeant', badge: 'SGT', img: 'SGT.png' },
-  private: { label: 'Private', badge: 'PVT', img: 'PRVT.png' },
-  spy: { label: 'Spy', badge: 'SPY', img: 'SPY.png' },
-  flag: { label: 'Flag', badge: 'FLAG', img: 'FLAG.png' }
+  general5: { label: '5★ General', badge: '5★' },
+  general4: { label: '4★ General', badge: '4★' },
+  general3: { label: '3★ General', badge: '3★' },
+  general2: { label: '2★ General', badge: '2★' },
+  general1: { label: '1★ General', badge: '1★' },
+  colonel: { label: 'Colonel', badge: 'COL' },
+  lt_colonel: { label: 'Lt. Colonel', badge: 'LTC' },
+  major: { label: 'Major', badge: 'MAJ' },
+  captain: { label: 'Captain', badge: 'CPT' },
+  lieutenant1: { label: '1st Lieutenant', badge: '1LT' },
+  lieutenant2: { label: '2nd Lieutenant', badge: '2LT' },
+  sergeant: { label: 'Sergeant', badge: 'SGT' },
+  private: { label: 'Private', badge: 'PVT' },
+  spy: { label: 'Spy', badge: 'SPY' },
+  flag: { label: 'Flag', badge: 'FLAG' }
 };
-const imgSrc = (type) => `images/${PIECES[type].img}?v=2`;
+// Piece faces are drawn by pieces.js for the current skin; images tagged data-piece follow skin changes.
+function pieceImg(img, type) {
+  img.src = Pieces.src(type);
+  img.dataset.piece = type;
+  return img;
+}
 const EMBLEM = '<svg class="emblem" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/><path d="M24 10l4.2 9.1 9.9 1.1-7.4 6.7 2.1 9.8L24 31.6l-8.8 5.1 2.1-9.8-7.4-6.7 9.9-1.1z"/></svg>';
 
 const $ = (id) => document.getElementById(id);
@@ -62,15 +67,20 @@ let battlesKey = ''; // what the battle feed last showed
 
 // ---------- sound toggle ----------
 
+// Two buttons: the header's, and the battle view's top bar copy (shown where the header is hidden).
 function syncSoundBtn() {
-  $('soundBtn').setAttribute('aria-pressed', String(!Sound.isMuted()));
-  $('soundBtn').title = Sound.isMuted() ? 'Sound off' : 'Sound on';
+  for (const id of ['soundBtn', 'soundBtnHud']) {
+    $(id).setAttribute('aria-pressed', String(!Sound.isMuted()));
+    $(id).title = Sound.isMuted() ? 'Sound off' : 'Sound on';
+  }
 }
-$('soundBtn').addEventListener('click', () => {
-  Sound.setMuted(!Sound.isMuted());
-  syncSoundBtn();
-  Sound.play('select');
-});
+for (const id of ['soundBtn', 'soundBtnHud']) {
+  $(id).addEventListener('click', () => {
+    Sound.setMuted(!Sound.isMuted());
+    syncSoundBtn();
+    Sound.play('select');
+  });
+}
 syncSoundBtn();
 
 // ---------- account & lobby ----------
@@ -441,8 +451,29 @@ function setFocusMode(on) {
 
 $('fullscreenBtn').addEventListener('click', () => setFocusMode(!focusMode));
 
+// Touch screens held upright get the "turn sideways" notice (style.css). Where the browser can lock the screen
+// (Android Chrome, in fullscreen only), its button opens the fullscreen battle view and locks it to landscape.
+let wantLandscape = false;
+const canLockLandscape = Boolean(screen.orientation && screen.orientation.lock && $('game').requestFullscreen);
+$('rotateLockBtn').classList.toggle('hidden', !canLockLandscape);
+function lockLandscape() {
+  try {
+    const locked = screen.orientation.lock('landscape');
+    if (locked && locked.catch) locked.catch(() => {}); // refused: the notice stays until the device turns
+  } catch { /* not supported */ }
+}
+$('rotateLockBtn').addEventListener('click', () => {
+  if (document.fullscreenElement) { lockLandscape(); return; } // already fullscreen (the battle view): just lock
+  wantLandscape = true;
+  setFocusMode(true);
+  // If the browser refused fullscreen there is no fullscreenchange: don't let a later Fullscreen tap lock unasked.
+  setTimeout(() => { if (!document.fullscreenElement) wantLandscape = false; }, 1500);
+});
+
 document.addEventListener('fullscreenchange', () => {
   syncLayers();
+  if (document.fullscreenElement && wantLandscape) lockLandscape();
+  if (!document.fullscreenElement) wantLandscape = false; // the browser drops the lock with fullscreen
   if (!document.fullscreenElement) setFocusMode(false); // Esc / F11 / the browser's own exit
   else if (!focusMode && document.exitFullscreen) document.exitFullscreen().catch(() => {}); // left focus mode before the browser answered
 });
@@ -553,7 +584,7 @@ function buildRankChart() {
     const row = el('li', 'rank-row');
     row.dataset.type = type;
     const img = el('img');
-    img.src = imgSrc(type);
+    pieceImg(img, type);
     img.alt = '';
     const name = el('span', 'rn', PIECES[type].label);
     const n = rules.pieces[type].count;
@@ -1300,7 +1331,7 @@ function renderUnit(u) {
   if (u.type) {
     const face = el('div', 'unit-face');
     const img = el('img', 'unit-image');
-    img.src = imgSrc(u.type);
+    pieceImg(img, u.type);
     img.alt = PIECES[u.type].label;
     img.draggable = false;
     face.append(img);
@@ -1416,7 +1447,7 @@ function renderSide() {
       const item = el('div', 'lost-item');
       item.title = PIECES[type].label;
       const img = el('img');
-      img.src = imgSrc(type);
+      pieceImg(img, type);
       img.alt = PIECES[type].label;
       item.append(img);
       if (n > 1) item.append(el('span', 'n', `×${n}`));
@@ -1569,7 +1600,7 @@ function renderTray() {
     card.setAttribute('aria-label', `${PIECES[type].badge} ×${n}, ${PIECES[type].label}, ${n ? `${n} to place` : 'all placed'}`);
     card.setAttribute('aria-pressed', String(held));
     const img = el('img', 'piece-image');
-    img.src = imgSrc(type);
+    pieceImg(img, type);
     img.alt = '';
     const meta = el('span', 'piece-meta');
     meta.append(el('span', 'piece-label', PIECES[type].badge), el('span', 'count', `×${n}`));
@@ -1639,7 +1670,7 @@ function battlePiece(side) {
   if (side.type) {
     const face = el('div', 'unit-face');
     const img = el('img', 'unit-image');
-    img.src = imgSrc(side.type);
+    pieceImg(img, side.type);
     img.alt = `${who} ${PIECES[side.type].label}`;
     img.draggable = false;
     face.append(img);
