@@ -227,7 +227,7 @@ body[data-skin='field'] .signed-in-line strong { color: var(--text); }
 body[data-skin='field'] .lobby-card .qm-status { color: var(--text); font-family: var(--font-body); }
 body[data-skin='field'] .check-row { color: var(--text); }
 body[data-skin='field'] .check-row input { accent-color: var(--text); }
-body[data-skin='field'] .check-row input:focus-visible { outline-color: var(--text); }
+body[data-skin='field'] .check-row input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
 /* ---------- HUD ---------- */
 body[data-skin='field'] .invite strong { font-family: var(--font-body); font-weight: 700; letter-spacing: 0.2em; color: var(--text); }
@@ -724,7 +724,7 @@ body[data-skin='keep'] .signed-in-line strong { color: var(--kp-or-text); }
 body[data-skin='keep'] .lobby-card .qm-status { color: var(--kp-or-text); }
 body[data-skin='keep'] .check-row { color: var(--text); }
 body[data-skin='keep'] .check-row input { accent-color: var(--kp-or-text); }
-body[data-skin='keep'] .check-row input:focus-visible { outline-color: var(--kp-ring); }
+body[data-skin='keep'] .check-row input:focus-visible { outline: 3px solid var(--kp-ring); outline-offset: 2px; }
 
 /* ---------- HUD ---------- */
 body[data-skin='keep'] .hud .eyebrow { color: var(--kp-or); }

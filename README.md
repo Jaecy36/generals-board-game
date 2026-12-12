@@ -6,8 +6,10 @@ player can't see. Move, challenge, bluff, and capture the enemy Flag.
 ## Play with friends
 
 1. Sign in first: create an account (username and password) or play as a guest (just a name).
-2. One player picks a time control and clicks **Create game**.
-3. Click **Copy invite link** and send it to your friend. They open it, sign in the same way and click **Join**.
+2. One player picks a time control and clicks **Create room**. They sit in blue.
+3. Click **Copy invite link** and send it to your friend, or tell them the room code. They open the link (or type the
+   code in the lobby), sign in the same way and click **Join**: the first to join takes the open seat. Anyone else who
+   joins watches.
 4. Both set up their armies (or click **Random setup**, or **Load** a saved layout) and click **Ready**. After you place a piece the next rank is held for you; click a placed
 piece to move it instead and the hold comes back after the move.
 
@@ -67,7 +69,8 @@ game ends, so they can't be seen with the browser's developer tools.
 - You can't make a move that repeats the same position a third time. Pick a different move.
 - Draw by agreement: one player offers, the other accepts.
 
-**Clocks:** the player who creates the game picks a time control:
+**Clocks:** the player who creates a room picks its time control; in a quick match, each player picks the time control
+they queue for and is paired with someone who picked the same one:
 
 | Time control | Clock each | Added per move | Setup time |
 |---|---|---|---|
@@ -89,16 +92,20 @@ Games that end during setup don't count, and neither does a game where both seat
 
 - **Quick match:** pick a time control in the lobby and click **Find a match**. You are paired with the next player
   waiting for the same time control, never with yourself. **Cancel** leaves the queue. A quick match has no spectators
-  and no invitations; afterwards you can **Rematch**, **Find new match** or go back to the **Lobby**.
+  and no invitations; afterwards you can **Rematch**, **Find new match** or go back to the **Lobby**. Leaving the
+  table or going to the **Lobby** takes you out of the room.
 - **Private room:** the creator sits in blue. The first person to join takes the open seat, unless they tick **Just
-  watch**; everyone else watches. After both seats have been filled, a free seat is filled only by an invitation from a
-  seated player (it expires after 60 seconds, one at a time), or by **Take a seat** when nobody is seated. A room
-  holds up to 30 people.
+  watch**; everyone else watches. Until both seats have been filled, a spectator can also click **Take a seat**. After
+  that, a free seat is filled only by an invitation from a seated player (it expires after 60 seconds, one at a time),
+  or by **Take a seat** when nobody is seated. A room holds up to 30 people.
 - **Leave table** works during setup or after the game ends (otherwise: "Finish or resign the game before leaving the
   table."). The leaver becomes a spectator, the other player stays seated with their default layout placed again, and
   the score starts again for each pair of players.
-- **Spectators** see both armies as blank backs and get no ranks until the game ends. Their chat lines are tagged
-  "spectator". The server enforces this: it never sends them a rank.
+- **Leave room** takes you back to the lobby. Spectators can leave at any time, players whenever **Leave table** is
+  allowed.
+- **Spectators** see no pieces during setup, only how many each side has placed. During play they see both armies as
+  blank backs, and they get no ranks until the game ends. Their chat lines are tagged "spectator". The server enforces
+  this: it never sends them a rank.
 
 ## Fullscreen, auto-hold and skins
 

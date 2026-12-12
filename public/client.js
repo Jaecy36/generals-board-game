@@ -200,15 +200,31 @@ function renderQueue() {
   btn.classList.toggle('ghost', waiting);
   btn.disabled = !Account.user || queuePending;
   $('qmTc').disabled = waiting || queuePending;
+  // #qmStatus is a polite live region: its words are announced when they change, but the elapsed time that ticks
+  // every second sits in an aria-hidden span so screen readers don't read it out each second.
   const status = $('qmStatus');
-  let text = '';
+  let parts = [];
   if (waiting) {
     const secs = Math.floor((Date.now() - queueing.startedAt) / 1000);
-    text = `Looking for an opponent… ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} (${tcShort(queueing.tc)})`;
+    parts = ['Looking for an opponent… ', `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, ` (${tcShort(queueing.tc)})`];
   } else if (queuePending) {
-    text = 'Joining the queue…';
+    parts = ['Joining the queue…'];
   }
-  if (status.textContent !== text) status.textContent = text;
+  const key = parts.length === 3 ? `${parts[0]}|${parts[2]}` : parts.join('');
+  if (status.dataset.key !== key) {
+    status.dataset.key = key;
+    status.textContent = '';
+    if (parts.length === 3) {
+      const time = el('span', 'qm-elapsed', parts[1]);
+      time.setAttribute('aria-hidden', 'true');
+      status.append(parts[0], time, parts[2]);
+    } else if (parts.length) {
+      status.append(parts[0]);
+    }
+  } else if (parts.length === 3) {
+    const time = status.querySelector('.qm-elapsed');
+    if (time.textContent !== parts[1]) time.textContent = parts[1];
+  }
 }
 
 function findMatch(timeControl) {
@@ -257,7 +273,7 @@ socket.on('connect', async () => {
   await accountReady; // the sign-in check runs alongside the first connection
   if (!Account.user) {
     const code = gameInUrl();
-    if (code) lobbyStatus(`You've been invited to game ${code}. Sign in or play as a guest, then click Join.`);
+    if (code) lobbyStatus(`You've been invited to room ${code}. Sign in or play as a guest, then click Join.`);
     return;
   }
   if (state) return rejoin(state.code); // reconnecting after a dropped connection
@@ -269,7 +285,7 @@ socket.on('invited', ({ code }) => {
   if (state) returnToLobby();
   pendingJoin = null;
   $('codeInput').value = code;
-  lobbyStatus(`You've been invited to game ${code}. Click Join.`);
+  lobbyStatus(`You've been invited to room ${code}. Click Join.`);
 });
 
 socket.on('signedOut', (message) => {
