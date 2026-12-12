@@ -1123,3 +1123,70 @@ body.focus-mode .piece-tray { grid-template-columns: repeat(auto-fill, minmax(56
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
   body.focus-mode #game { animation: none; } /* no fade into the battle view */
 }
+
+/* ---------- touch screens: the board is played sideways ---------- */
+.rotate-notice { display: none; }
+@media (pointer: coarse) and (orientation: portrait) {
+  body[data-phase] .rotate-notice {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 14px;
+    padding: 28px;
+    text-align: center;
+    background: var(--ink);
+    color: var(--text);
+  }
+  body[data-phase] .rotate-notice h2 { margin: 0; font-family: var(--font-ui); font-size: 1.5rem; letter-spacing: 0.04em; color: var(--brass); }
+  body[data-phase] .rotate-notice p { margin: 0; max-width: 30ch; color: var(--muted); line-height: 1.5; }
+  body[data-phase] { overflow: hidden; } /* nothing to scroll behind the notice */
+  /* hidden for screen readers too while the notice stands in for it */
+  body[data-phase] .site-header, body[data-phase] #game > :not(.rotate-notice) { visibility: hidden; }
+}
+.rotate-icon { width: 72px; height: 72px; fill: none; stroke: var(--brass); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; animation: rotateHint 2.4s ease-in-out infinite; }
+@keyframes rotateHint { 0%, 30% { transform: rotate(-90deg); } 60%, 100% { transform: rotate(0deg); } }
+
+/* Short, wide screens (a phone or small tablet held sideways): no site header, a one-line top bar, the board
+   sized to the height and kept in view, and everything else in one scrolling column on its right.
+   ~100px is the top bar, the status strip and the padding; 1.38 is the board's width-to-height ratio here. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body[data-phase] .site-header { display: none; }
+  body[data-phase] .app-shell, body.focus-mode[data-phase] .app-shell { max-width: none; padding: 6px 10px; }
+  body[data-phase] #game .hud { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; padding: 0; }
+  body[data-phase] .hud .eyebrow, body[data-phase] #tcLabel { display: none; }
+  body[data-phase] .matchup { width: auto; flex: 0 1 auto; min-width: 0; }
+  body[data-phase] .player { padding: 3px 8px; min-width: 0; gap: 6px; }
+  body[data-phase] .player .tag, body[data-phase] .player .you-tag { display: none; }
+  body[data-phase] .pname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body[data-phase] .tc-info { flex: 0 1 auto; min-width: 0; }
+  body[data-phase] .setup-clock { font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  body[data-phase] .invite strong { font-size: 1rem; }
+  body[data-phase] .hud .btn.small { padding: 4px 8px; font-size: 0.72rem; }
+  body[data-phase] #game .banner { display: block; padding: 4px 10px; margin: 0 0 6px; font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body[data-phase] #game .game-area { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: none; grid-template-areas: none; gap: 10px; align-items: start; }
+  body[data-phase] #game #boardWrapper {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    position: sticky;
+    top: 6px;
+    width: calc((100vh - 100px) * 1.38);
+    max-width: calc(100vw - 250px);
+    padding: 6px;
+  }
+  body[data-phase] #game .sidebar-left, body[data-phase] #game .sidebar-right { grid-column: 2; grid-area: auto; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; }
+  /* placing pieces: the tray first; in battle: the buttons first */
+  body[data-phase='setup'] #game .sidebar-left { grid-column: 2; grid-row: 1; }
+  body[data-phase='setup'] #game .sidebar-right { grid-column: 2; grid-row: 2; }
+  body[data-phase]:not([data-phase='setup']) #game .sidebar-right { grid-column: 2; grid-row: 1; }
+  body[data-phase]:not([data-phase='setup']) #game .sidebar-left { grid-column: 2; grid-row: 2; }
+  body[data-phase] #game .panel { padding: 8px 10px; }
+  body[data-phase] #game .piece-tray { grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); }
+}
+@supports (height: 100dvh) {
+  @media (orientation: landscape) and (max-height: 500px) {
+    body[data-phase] #game #boardWrapper { width: calc((100dvh - 100px) * 1.38); }
+  }
+}

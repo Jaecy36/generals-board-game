@@ -446,8 +446,25 @@ function setFocusMode(on) {
 
 $('fullscreenBtn').addEventListener('click', () => setFocusMode(!focusMode));
 
+// Touch screens held upright get the "turn sideways" notice (style.css). Where the browser can lock the screen
+// (Android Chrome, in fullscreen only), its button opens the fullscreen battle view and locks it to landscape.
+let wantLandscape = false;
+const canLockLandscape = Boolean(screen.orientation && screen.orientation.lock && $('game').requestFullscreen);
+$('rotateLockBtn').classList.toggle('hidden', !canLockLandscape);
+$('rotateLockBtn').addEventListener('click', () => {
+  wantLandscape = true;
+  setFocusMode(true);
+});
+
 document.addEventListener('fullscreenchange', () => {
   syncLayers();
+  if (document.fullscreenElement && wantLandscape) {
+    try {
+      const locked = screen.orientation.lock('landscape');
+      if (locked && locked.catch) locked.catch(() => {}); // refused: the notice stays until the device turns
+    } catch { /* not supported */ }
+  }
+  if (!document.fullscreenElement) wantLandscape = false; // the browser drops the lock with fullscreen
   if (!document.fullscreenElement) setFocusMode(false); // Esc / F11 / the browser's own exit
   else if (!focusMode && document.exitFullscreen) document.exitFullscreen().catch(() => {}); // left focus mode before the browser answered
 });
