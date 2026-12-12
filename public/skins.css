@@ -45,11 +45,15 @@
 .skin-item[aria-checked='true'] .skin-check { visibility: visible; }
 .skin-name { font-family: var(--font-ui); font-weight: 700; font-size: 0.98rem; letter-spacing: 0.06em; text-transform: uppercase; }
 .skin-blurb { font-size: 0.8rem; line-height: 1.35; color: var(--muted); }
-#skinBtn[aria-expanded='true'] { border-color: var(--brass); }
+.skin-wrap > .btn[aria-expanded='true'] { border-color: var(--brass); }
+/* the second Skin button, in the battle view's top bar (the header is hidden there) */
+.hud-skin { display: none; }
+body.focus-mode .hud-skin { display: flex; }
+body.focus-mode .hud-tools { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; min-width: 0; } /* two buttons now: wrap rather than run into the scores */
 @media (max-width: 760px) {
-  .skin-wrap { flex: 1; }
-  .skin-wrap > .btn { flex: 1; }
-  .skin-menu { right: auto; left: 0; } /* the button sits at the left of its row here */
+  .site-header .skin-wrap { flex: 1; }
+  .site-header .skin-wrap > .btn { flex: 1; }
+  .site-header .skin-menu { right: auto; left: 0; } /* the header button sits at the left of its row here */
 }
 
 /* ============================================================
@@ -194,7 +198,7 @@ body[data-skin='field'] .skin-item { border-radius: 0; }
 body[data-skin='field'] .skin-item:hover, body[data-skin='field'] .skin-item:focus-visible { background: rgba(210, 86, 31, 0.14); }
 body[data-skin='field'] .skin-item:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--text); }
 body[data-skin='field'] .skin-check { color: var(--fm-signal-text); }
-body[data-skin='field'] #skinBtn[aria-expanded='true'] { background: var(--text); color: var(--fm-paper); }
+body[data-skin='field'] .skin-wrap > .btn[aria-expanded='true'] { background: var(--text); color: var(--fm-paper); }
 
 /* ---------- lobby ---------- */
 body[data-skin='field'] .lobby {

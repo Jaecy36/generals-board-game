@@ -1,11 +1,13 @@
 /* Skins: how this page looks to you, and only to you. A skin is a `data-skin` attribute on <body> (mirrored on
    <html> so the page background can follow it) plus that skin's block in skins.css. Nothing here is sent to
-   other players; the choice is kept in localStorage and, when signed in, on the account (POST /api/auth/skin).
-   This file is loaded at the very top of <body>, so the stored skin is applied before anything is drawn. */
+   other players; the choice is kept in localStorage and, when signed in (guests too), on the account
+   (POST /api/auth/skin). A tiny script in <head> already put the stored skin on <html>; this file is loaded at
+   the very top of <body>, so the body has it too before anything is drawn. */
 const Skins = (() => {
   const KEY = 'generals:skin';
-  // A skin picked while signed out is carried into the account at the next sign-in instead of being replaced.
-  const PENDING = 'generals:skinPending';
+  // Set when saving to the account failed: the next sign-in check retries with this device's skin instead of
+  // taking the account's (older) one.
+  const DIRTY = 'generals:skinDirty';
   const SAVE_FAILED = "Couldn't save your skin; it's kept on this device.";
 
   const list = [
@@ -25,6 +27,10 @@ const Skins = (() => {
     set(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode: this page only */ } },
     remove(key) { try { localStorage.removeItem(key); } catch { /* ignore */ } }
   };
+
+  // A pick made before the page knew whether you are signed in (during the /me round trip). If /me then says you
+  // are, that pick is your latest choice and is saved rather than replaced by the account's skin.
+  let unsavedPick = false;
 
   function loadFonts(id) {
     const href = FONTS[id];
@@ -51,7 +57,9 @@ const Skins = (() => {
         body: JSON.stringify({ skin: id })
       });
       if (!res.ok) throw new Error(String(res.status));
+      if (current() === id) store.remove(DIRTY); // a later pick may still be on its way
     } catch {
+      store.set(DIRTY, '1');
       notify(SAVE_FAILED);
     }
   }
@@ -70,29 +78,44 @@ const Skins = (() => {
     syncMenu();
     if (save) {
       if (signedIn()) {
-        store.remove(PENDING);
+        unsavedPick = false;
         saveToAccount(id);
       } else {
-        store.set(PENDING, '1');
+        unsavedPick = true;
       }
     }
     return id;
   }
 
-  /** Called with the signed-in user (from /me or a sign-in): their saved skin wins, unless one was picked while signed out. */
-  function fromUser(user) {
-    if (!user) return current();
-    if (store.get(PENDING)) {
-      store.remove(PENDING);
-      return apply(current(), { save: true });
+  /**
+   * Called by account.js whenever who is signed in changes.
+   * how: 'new'   a new account (Create account, Play as guest): it takes this device's skin and saves it;
+   *      'login' signing in to an existing account: the account's saved skin;
+   *      'me'    the sign-in check on page load: the account's saved skin, unless you picked one meanwhile;
+   *      'same'  the same account again (Add password): no change;
+   *      'signout' (user null): this device's skin stays.
+   * In every case a skin whose save failed earlier (DIRTY) is retried instead of being replaced.
+   */
+  function fromUser(user, how = 'login') {
+    const pickedMeanwhile = unsavedPick;
+    unsavedPick = false;
+    if (!user) {
+      if (how === 'signout') store.remove(DIRTY); // that failed save belonged to the account just left
+      return current(); // signed out: keep this device's skin
     }
+    if (how === 'new' || store.get(DIRTY) || (how === 'me' && pickedMeanwhile)) return apply(current(), { save: true });
+    if (how === 'same') return current();
     return apply(known(user.skin) ? user.skin : 'command');
   }
 
-  // ---------- the header menu ----------
+  // ---------- the menu: one popover, opened from the header button or the one in the battle view ----------
+  // The popover moves into the wrapper of the button that opened it, so in browser fullscreen (only #game is
+  // drawn) it is inside #game.
 
-  let btn = null;
   let menu = null;
+  let triggers = [];
+  let active = null; // the button that opened the menu
+  let spaceOn = null; // the item Space went down on: it is chosen on keyup, so the keyup can't reopen the menu
   const items = () => (menu ? [...menu.querySelectorAll('[role="menuitemradio"]')] : []);
 
   function syncMenu() {
@@ -102,7 +125,10 @@ const Skins = (() => {
 
   const isOpen = () => Boolean(menu && !menu.hidden);
 
-  function open(focusWhich = 'current') {
+  function open(btn, focusWhich = 'current') {
+    if (isOpen()) close(false);
+    active = btn;
+    btn.parentElement.append(menu);
     menu.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
     const all = items();
@@ -113,8 +139,13 @@ const Skins = (() => {
   function close(returnFocus = true) {
     if (!isOpen()) return;
     menu.hidden = true;
-    btn.setAttribute('aria-expanded', 'false');
-    if (returnFocus) btn.focus();
+    spaceOn = null;
+    const btn = active;
+    active = null;
+    if (btn) {
+      btn.setAttribute('aria-expanded', 'false');
+      if (returnFocus) btn.focus();
+    }
   }
 
   function choose(id) {
@@ -122,10 +153,25 @@ const Skins = (() => {
     close();
   }
 
+  function wireTrigger(btn) {
+    btn.addEventListener('click', () => (isOpen() && active === btn ? close() : open(btn)));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        open(btn, e.key === 'ArrowUp' ? 'last' : 'current');
+      }
+    });
+    // Tabbing (or clicking) to something outside this button and the menu closes it. A null relatedTarget
+    // (a click on nothing focusable, or Safari not focusing buttons on click) is left to the click handler.
+    btn.parentElement.addEventListener('focusout', (e) => {
+      if (isOpen() && active === btn && e.relatedTarget && !btn.parentElement.contains(e.relatedTarget)) close(false);
+    });
+  }
+
   function buildMenu() {
-    btn = document.getElementById('skinBtn');
     menu = document.getElementById('skinMenu');
-    if (!btn || !menu) return;
+    triggers = ['skinBtn', 'skinBtnFocus'].map((id) => document.getElementById(id)).filter(Boolean);
+    if (!menu || !triggers.length) return;
     for (const s of list) {
       const item = document.createElement('button');
       item.type = 'button';
@@ -148,14 +194,8 @@ const Skins = (() => {
       menu.append(item);
     }
     syncMenu();
+    triggers.forEach(wireTrigger);
 
-    btn.addEventListener('click', () => (isOpen() ? close() : open()));
-    btn.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        open(e.key === 'ArrowUp' ? 'last' : 'current');
-      }
-    });
     menu.addEventListener('keydown', (e) => {
       const all = items();
       const i = all.indexOf(document.activeElement);
@@ -166,25 +206,47 @@ const Skins = (() => {
       else if (e.key === 'End') next = all[all.length - 1];
       else if (e.key === 'Escape') {
         e.preventDefault();
-        e.stopPropagation(); // the menu takes this Escape, not the page
+        e.stopPropagation(); // the menu takes this Escape, not the page (it would leave the battle view)
         close();
         return;
       } else if (e.key === 'Tab') {
         close(false);
         return;
-      } else if ((e.key === 'Enter' || e.key === ' ') && i >= 0) {
-        e.preventDefault();
+      } else if (e.key === 'Enter' && i >= 0) {
+        e.preventDefault(); // no native click as well
         choose(all[i].dataset.skin);
+        return;
+      } else if (e.key === ' ' && i >= 0) {
+        e.preventDefault();
+        spaceOn = all[i];
         return;
       }
       if (next) {
         e.preventDefault();
+        spaceOn = null;
         next.focus();
       }
+    });
+    menu.addEventListener('keyup', (e) => {
+      if (e.key !== ' ') return;
+      e.preventDefault(); // no native click from this keyup
+      const item = spaceOn;
+      spaceOn = null;
+      if (item && item === document.activeElement) choose(item.dataset.skin);
     });
     document.addEventListener('click', (e) => {
       if (isOpen() && !e.target.closest('.skin-wrap')) close(false);
     });
+    // Entering or leaving the battle view (or browser fullscreen) moves things around: close the menu.
+    let focusMode = document.body.classList.contains('focus-mode');
+    new MutationObserver(() => {
+      const now = document.body.classList.contains('focus-mode');
+      if (now !== focusMode) {
+        focusMode = now;
+        close(false);
+      }
+    }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    document.addEventListener('fullscreenchange', () => close(false));
   }
 
   // Applied now, before the page is drawn: the last skin used on this device.

@@ -58,9 +58,10 @@ const Account = (() => {
   }
 
   // Changes who is signed in and tells client.js (which reconnects its socket so the server sees the cookie).
-  function setUser(next) {
+  // how tells skins.js which skin wins: 'new' account, 'login' to an existing one, 'same' account, 'signout'.
+  function setUser(next, how) {
     user = next ? { username: String(next.username), guest: Boolean(next.guest), skin: next.skin } : null;
-    if (user && typeof Skins !== 'undefined') Skins.fromUser(user); // the account's saved skin (skins.js)
+    if (typeof Skins !== 'undefined') Skins.fromUser(user, user ? how : 'signout');
     render();
     onChange(user);
   }
@@ -77,7 +78,7 @@ const Account = (() => {
     }
     $('loginPass').value = '';
     setStatus('');
-    setUser(res.data.user);
+    setUser(res.data.user, path === 'login' ? 'login' : 'new');
   }
 
   const credentials = () => ({ username: $('loginUser').value, password: $('loginPass').value });
@@ -141,7 +142,7 @@ const Account = (() => {
       return;
     }
     $('upgradeDialog').close();
-    setUser(res.data.user);
+    setUser(res.data.user, 'same');
     notify('Password added. Sign in with it on any device.');
   }
 
@@ -168,7 +169,7 @@ const Account = (() => {
 
     const res = await call('GET', 'me');
     user = res.ok && res.data.user ? { username: String(res.data.user.username), guest: Boolean(res.data.user.guest), skin: res.data.user.skin } : null;
-    if (user && typeof Skins !== 'undefined') Skins.fromUser(user);
+    if (typeof Skins !== 'undefined') Skins.fromUser(user, 'me');
     if (!res.ok && res.status !== 401) setStatus("Couldn't check your sign-in. Reload the page to try again.", 'error');
     render();
     return user;

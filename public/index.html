@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0a0e13" />
   <title>Generals Online</title>
+  <!-- the skin's page background before any stylesheet or font arrives (skins.js does the rest) -->
+  <script>try { var s = localStorage.getItem('generals:skin'); if (s === 'command' || s === 'field' || s === 'keep') document.documentElement.dataset.skin = s; } catch (e) {}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700;800&family=Saira+Stencil+One&display=swap" rel="stylesheet" />
@@ -141,6 +143,9 @@
           <div id="playerRed" class="player red"></div>
         </div>
         <div class="hud-tools">
+          <div class="skin-wrap hud-skin">
+            <button id="skinBtnFocus" class="btn ghost small" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="skinMenu" title="Change how the game looks (only you see it)">Skin</button>
+          </div>
           <button id="fullscreenBtn" class="btn ghost small" type="button" aria-pressed="false" aria-keyshortcuts="F" title="Fullscreen battle view (F)">Fullscreen</button>
         </div>
       </div>

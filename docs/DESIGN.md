@@ -90,12 +90,20 @@ There's a mute toggle in the header, and the setting is remembered. Audio starts
   sent to other players. **Command** (`command`, the default) is `style.css` unchanged; **Field Manual** (`field`) is the
   printed redesign; **Keep** (`keep`, medieval) comes next.
 - **Choosing.** A **Skin** button in the header opens a small menu of the three skins with a check on the one you
-  wear (Enter, Space, the arrow keys, Home/End and Escape all work). The choice is applied at once, kept in
-  localStorage, and saved on your account when you are signed in (guests included). Signed out, it stays on this
-  device and is carried into your account the next time you sign in; otherwise the account's saved skin wins on
-  sign-in. If saving fails, a toast says "Couldn't save your skin; it's kept on this device."
-- **No flash.** `skins.js` is the first thing in `<body>`, so the last skin used on this device is on before the
-  page is drawn. A skin's Google Fonts load only when it is equipped. `<meta name="theme-color">` follows the skin.
+  wear (Enter, Space, the arrow keys, Home/End and Escape all work; it closes when focus leaves it). In the
+  fullscreen battle view, where the header is hidden, a second **Skin** button sits beside **Fullscreen** and opens
+  the same menu inside the game section. The choice is applied at once and kept in localStorage.
+- **Saving.** When signed in, the choice is also saved on the account. Guests save too: the skin is kept on their
+  guest account and stays through Add password. Which skin wins when you sign in:
+  - a **new** account (Create account, Play as guest) takes the skin on this device and saves it;
+  - signing in to an **existing** account (Sign in, or the check on page load) takes the account's saved skin;
+  - a skin picked while the page is still checking your sign-in is your latest choice and is saved;
+  - if saving failed ("Couldn't save your skin; it's kept on this device."), the next sign-in check retries with
+    this device's skin instead of taking the account's older one. Signing out keeps the skin on this device.
+- **No flash.** A one-line script in `<head>` puts the stored skin on `<html>` (the page background) and
+  `skins.js`, the first thing in `<body>`, puts it on `<body>`, so the last skin used on this device is on before
+  the page is drawn. A skin's Google Fonts load only when it is equipped. `<meta name="theme-color">` follows the
+  skin.
 - **Every skin keeps** the board geometry, readable rank badges, blue/red team identity (team colours for team
   things only), visible focus rings, text contrast of at least 4.5:1 and reduced motion.
 - **Effects.** `fx.js` reads optional `--fx-*` custom properties (sparks, impact, team dust, confetti, the
