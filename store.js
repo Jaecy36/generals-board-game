@@ -96,8 +96,10 @@ function fileStore(dir) {
     id: u.id,
     username: u.username,
     guest: u.guest,
+    skin: u.skin || null,
     createdAt: new Date(u.createdAt),
-    lastPlayed: toDate(u.lastPlayed)
+    lastPlayed: toDate(u.lastPlayed),
+    renamedAt: toDate(u.renamedAt)
   });
   const byKey = (key) => Object.values(db.users).find((u) => usernameKey(u.username) === key);
   const userLayouts = (userId) => Object.values(db.layouts).filter((l) => l.userId === userId);
@@ -151,12 +153,30 @@ function fileStore(dir) {
       const u = byKey(usernameKey(name));
       return u ? { ...pubUser(u), passwordHash: u.passwordHash } : null;
     },
+    async setSkin(id, skin) {
+      const u = db.users[id];
+      if (!u) return;
+      u.skin = skin;
+      await persist();
+    },
     async setPassword(id, hash) {
       const u = db.users[id];
       if (!u) return;
       u.passwordHash = hash;
       u.guest = false;
       await persist();
+    },
+    // The one change of username: { user } | { taken: true } | { used: true }, or null for an unknown id.
+    async renameUser(id, username) {
+      const u = db.users[id];
+      if (!u) return null;
+      if (u.renamedAt) return { used: true };
+      const clash = byKey(usernameKey(username));
+      if (clash && clash.id !== id) return { taken: true };
+      u.username = username;
+      u.renamedAt = new Date().toISOString();
+      await persist();
+      return { user: pubUser(u) };
     },
     async deleteUser(id) {
       removeUser(id);
@@ -337,7 +357,11 @@ const SCHEMA_SQL = [
     cells TEXT NOT NULL,
     is_default BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL
-  )`
+  )`,
+  // The live database already has users, so the skin column is added separately.
+  'ALTER TABLE users ADD COLUMN IF NOT EXISTS skin TEXT',
+  // Set by the one change of username a user is allowed (null until then).
+  'ALTER TABLE users ADD COLUMN IF NOT EXISTS renamed_at TIMESTAMPTZ'
 ];
 
 const UPSERT_SQL = `INSERT INTO user_stats (user_id, wins, losses, draws, points, streak, best_streak, last_played)
@@ -365,8 +389,10 @@ function pgStore(pool) {
     id: r.id,
     username: r.username,
     guest: r.guest,
+    skin: r.skin || null,
     createdAt: toDate(r.created_at),
-    lastPlayed: toDate(r.last_played)
+    lastPlayed: toDate(r.last_played),
+    renamedAt: toDate(r.renamed_at)
   });
   const layoutFrom = (r) => ({ id: r.id, name: r.name, isDefault: r.is_default, cells: JSON.parse(r.cells) });
   const getLayoutRow = async (userId, id) => (await q('SELECT * FROM layouts WHERE id = $1 AND user_id = $2', [id, userId])).rows[0];
@@ -413,8 +439,25 @@ function pgStore(pool) {
       const r = (await q('SELECT * FROM users WHERE name_key = $1', [usernameKey(name)])).rows[0];
       return r ? { ...userFrom(r), passwordHash: r.password_hash } : null;
     },
+    async setSkin(id, skin) {
+      await q('UPDATE users SET skin = $2 WHERE id = $1', [id, skin]);
+    },
     async setPassword(id, hash) {
       await q('UPDATE users SET password_hash = $2, guest = false WHERE id = $1', [id, hash]);
+    },
+    // One statement, so two requests at once can't both rename: the unique name_key refuses a taken name,
+    // and `renamed_at IS NULL` refuses a second change.
+    async renameUser(id, username) {
+      let rows;
+      try {
+        ({ rows } = await q('UPDATE users SET username = $2, name_key = $3, renamed_at = now() WHERE id = $1 AND renamed_at IS NULL RETURNING *',
+          [id, username, usernameKey(username)]));
+      } catch (e) {
+        if (e.code === '23505' || /unique|duplicate/i.test(e.message)) return { taken: true };
+        throw e;
+      }
+      if (rows.length) return { user: userFrom(rows[0]) };
+      return (await q('SELECT id FROM users WHERE id = $1', [id])).rows.length ? { used: true } : null;
     },
     async deleteUser(id) {
       await removeUsers([id]);

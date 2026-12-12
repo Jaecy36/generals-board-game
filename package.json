@@ -1,10 +1,10 @@
 {
   "name": "generals-board-game",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/game.test.js test/store.test.js test/auth.test.js test/server.test.js test/reset-password.test.js",
+    "test": "node --test test/game.test.js test/store.test.js test/auth.test.js test/server.test.js test/rooms.test.js test/queue.test.js test/reset-password.test.js test/setup-order.test.js",
     "reset-password": "node scripts/reset-password.js"
   },
   "engines": {

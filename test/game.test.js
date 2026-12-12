@@ -54,6 +54,22 @@ test('army has 21 pieces and fits the 27-square setup zone', () => {
   assert.equal(s.phase, 'playing');
 });
 
+test('each army is shuffled, so the order of the units says nothing about rank', () => {
+  const ranked = G.PIECE_TYPES.flatMap((t) => Array(G.PIECES[t].count).fill(t)).join();
+  const seen = new Set();
+  for (let i = 0; i < 20; i++) {
+    const s = G.createGame();
+    for (const c of G.COLORS) {
+      const types = s.units.filter((u) => u.color === c).map((u) => u.type);
+      assert.equal(types.length, 21);
+      assert.deepEqual([...types].sort(), ranked.split(',').sort(), 'the army still has the right pieces');
+      seen.add(types.join());
+    }
+  }
+  assert.ok(!seen.has(ranked), 'an army came out in rank order');
+  assert.ok(seen.size > 30, 'armies should come out in different orders');
+});
+
 test('cannot ready with pieces unplaced; setup swap works', () => {
   const s = G.createGame();
   assert.equal(G.setReady(s, 'blue', true).ok, false);

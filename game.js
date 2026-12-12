@@ -54,10 +54,16 @@ function resolveChallenge(attackerType, defenderType) {
   return a > d ? 'attacker' : 'defender';
 }
 
+// The army in a random order (Fisher-Yates with a crypto source): built in rank order, an unshuffled army
+// would let anyone who sees the units' order (hidden pieces included) work out the ranks.
 function createArmy(color) {
   const units = [];
   for (const type of PIECE_TYPES) {
     for (let i = 0; i < PIECES[type].count; i++) units.push({ id: newId(), type, color, pos: null });
+  }
+  for (let i = units.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [units[i], units[j]] = [units[j], units[i]];
   }
   return units;
 }

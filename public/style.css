@@ -606,27 +606,44 @@ body[data-color='red'] .board-wrapper.my-turn { --glow: rgba(240, 82, 79, 0.55);
 .emblem path { fill: #fff; }
 .unit.revealed { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.15), 0 6px 12px rgba(0, 0, 0, 0.45); }
 
-/* ---------- setup tray ---------- */
-.piece-tray { display: grid; gap: 6px; max-height: 60vh; overflow-y: auto; padding-right: 2px; }
+/* ---------- setup tray ----------
+   Every rank in one compact grid (picture, short code, how many are left to place) with no scroll of its own,
+   first in the left column: the whole army is in reach beside the board, or right under it on a phone. */
+.setup-hint { margin: 10px 0 0; }
+.piece-tray { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.piece-tray > .hint { grid-column: 1 / -1; margin: 0; } /* "All 21 pieces deployed." */
 .piece-card {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 5px 9px 5px 5px;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 3px 3px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgba(0, 0, 0, 0.2);
   color: var(--text);
   font: inherit;
-  text-align: left;
   cursor: pointer;
   transition: transform 140ms var(--ease-out), border-color 140ms, background 140ms;
 }
-.piece-card:hover { transform: translateX(3px); border-color: var(--brass-dim); }
-.piece-card.selected { background: rgba(212, 166, 74, 0.14); border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass) inset; }
-.piece-card .piece-image { width: 50px; height: 33px; object-fit: contain; border-radius: 5px; background: #f4efe2; padding: 1px; }
-.piece-label { flex: 1; font-family: var(--font-ui); font-weight: 600; font-size: 0.95rem; letter-spacing: 0.03em; }
-.count { font-family: var(--font-ui); font-weight: 800; color: var(--brass-hi); }
+.piece-card:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--brass-dim); }
+.piece-card:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
+.piece-card.selected { background: rgba(212, 166, 74, 0.24); border-color: var(--brass-hi); box-shadow: 0 0 0 1px var(--brass-hi) inset, 0 0 0 1px var(--brass-hi); }
+.piece-card.empty { cursor: default; opacity: 0.4; }
+.piece-card .piece-image { width: 100%; max-width: 46px; height: auto; aspect-ratio: 50 / 33; object-fit: contain; border-radius: 4px; background: #f4efe2; padding: 1px; }
+.piece-meta { display: flex; align-items: baseline; justify-content: center; gap: 3px; max-width: 100%; white-space: nowrap; line-height: 1.15; }
+.piece-label { font-family: var(--font-ui); font-weight: 700; font-size: 0.74rem; letter-spacing: 0.02em; }
+.count { font-family: var(--font-ui); font-weight: 800; font-size: 0.72rem; color: var(--brass-hi); }
+/* In setup the board is sized so your three rows end above the bottom of the screen, beside the tray.
+   --setup-chrome is the header, top bar and banner over the board, less the board's bottom row of labels, plus
+   a small margin (each skin sets its own); 1.38 is the framed board's width to height. */
+@media (min-width: 761px) {
+  body[data-phase='setup'][data-color]:not(.focus-mode) .board-wrapper { max-width: min(880px, max(480px, calc((100vh - var(--setup-chrome, 252px)) * 1.38))); }
+  @supports (height: 100dvh) {
+    body[data-phase='setup'][data-color]:not(.focus-mode) .board-wrapper { max-width: min(880px, max(480px, calc((100dvh - var(--setup-chrome, 252px)) * 1.38))); }
+  }
+}
 
 /* ---------- saved layouts ---------- */
 .layout-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; }
@@ -922,6 +939,39 @@ body[data-color='red'] { --team: var(--red); --enemy-team: var(--blue); }
 .rules th { font-family: var(--font-ui); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 
 /* ---------- responsive ---------- */
+/* ---------- quick match, rooms and spectators ---------- */
+.lobby-card.quick-card { grid-column: 1 / -1; }
+.quick-card .join-row select { flex: 1; min-width: 0; }
+.lobby-card .qm-status { min-height: 1.3em; margin: 0; font-family: var(--font-ui); font-weight: 700; letter-spacing: 0.06em; color: var(--brass-hi); font-variant-numeric: tabular-nums; }
+.check-row { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-ui); font-weight: 600; letter-spacing: 0.04em; color: #cbd5e1; cursor: pointer; justify-self: start; }
+.check-row input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--brass); cursor: pointer; }
+.check-row input:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+
+.panel.controls { display: grid; gap: 10px; } /* hidden rows take no space */
+
+.member-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 260px; overflow-y: auto; }
+.member-row { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 3px 4px 3px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.16); font-family: var(--font-ui); }
+.member-name { flex: 1; min-width: 0; font-weight: 700; letter-spacing: 0.03em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-row .tag, .member-row .you-tag { font-size: 0.62rem; padding: 1px 6px; }
+.member-row .you-tag { background: rgba(212, 166, 74, 0.25); color: var(--brass-hi); }
+.tag.role-blue { background: rgba(61, 139, 253, 0.18); color: var(--blue-hi); }
+.tag.role-red { background: rgba(240, 82, 79, 0.18); color: var(--red-hi); }
+.tag.role-spectator { background: rgba(255, 255, 255, 0.06); color: #cbd5e1; }
+.member-row .btn.small { padding: 4px 9px; font-size: 0.76rem; }
+.member-invite[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+.tag.placed-tag { font-variant-numeric: tabular-nums; }
+.chat strong.spectator { color: #cbd5e1; }
+.tag.spectator-tag { margin-left: 6px; font-size: 0.58rem; padding: 0 5px; vertical-align: 1px; }
+.log li.by-blue { border-left-color: var(--blue); }
+.log li.by-red { border-left-color: var(--red); }
+.pips.team-blue .pip.down { background: linear-gradient(160deg, #2d6fd6, #173f80); }
+.pips.team-red .pip.down { background: linear-gradient(160deg, #d6433f, #8f2321); }
+
+.invite-dialog .invite-text { margin: 0 0 6px; font-size: 1.05rem; color: var(--text); }
+.invite-dialog .invite-countdown { font-variant-numeric: tabular-nums; }
+.invite-dialog .button-row { margin-top: 14px; }
+
 @media (max-width: 1180px) {
   .game-area { grid-template-columns: 200px minmax(0, 1fr); }
   .sidebar-right { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
@@ -940,7 +990,7 @@ body[data-color='red'] { --team: var(--red); --enemy-team: var(--blue); }
   .player { min-width: 0; flex: 1; padding: 8px 10px; }
   .player .tag, .player .you-tag { display: none; }
   .rank-badge { font-size: 0.5rem; padding: 0 3px; right: -2px; bottom: -3px; }
-  .piece-tray { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); max-height: none; }
+  .piece-tray { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .board-frame { grid-template-columns: 12px minmax(0, 1fr); }
   .pips { grid-template-columns: repeat(11, 1fr); gap: 3px; }
   .lost-list { grid-template-columns: repeat(5, 1fr); }
@@ -951,6 +1001,10 @@ body[data-color='red'] { --team: var(--red); --enemy-team: var(--blue); }
   .account-box { flex-basis: 100%; padding: 0 0 10px; border-right: 0; border-bottom: 1px solid var(--line); }
   .account-box .user-badge { flex: 1; }
   .header-actions .account-box .btn { flex: none; }
+  /* With a third account button (Change username) the name gets its own line, so it is never squeezed out */
+  .account-box:has(#renameBtn:not(.hidden)) { flex-wrap: wrap; row-gap: 8px; }
+  .account-box:has(#renameBtn:not(.hidden)) .user-badge { flex-basis: 100%; }
+  .header-actions .account-box:has(#renameBtn:not(.hidden)) .btn { flex: 1 1 auto; }
   .lobby { padding: 18px; margin-top: 2vh; }
   .auth-fields { grid-template-columns: 1fr; }
   .guest-row .btn { flex: 1; }
@@ -962,6 +1016,109 @@ body[data-color='red'] { --team: var(--red); --enemy-team: var(--blue); }
   .leaderboard .opt { display: none; }
 }
 
+/* ---------- who eats whom: the battle feed ---------- */
+.hud-tools { display: flex; align-items: center; gap: 8px; }
+.battle-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 300px; overflow-y: auto; }
+.battle-list .battle-empty { margin: 0; }
+.battle-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px 4px 5px;
+  border-radius: 8px;
+  border-left: 3px solid var(--line);
+  background: rgba(0, 0, 0, 0.16);
+  font-family: var(--font-ui);
+}
+.battle-item.out-won { border-left-color: var(--ok); }
+.battle-item.out-lost { border-left-color: var(--red); }
+.battle-item.out-tie { border-left-color: var(--warn); }
+.battle-item.out-neutral { border-left-color: var(--brass-dim); }
+.bf-piece { width: 36px; height: 27px; flex: none; }
+.bf-piece .unit { width: 100%; height: 100%; padding: 2px; border-radius: 5px; }
+.bf-piece .unit-face { border-radius: 3px; }
+.bf-piece .emblem { width: 52%; }
+.bf-vs { color: var(--brass); font-size: 0.9rem; line-height: 1; }
+.bf-text { display: grid; min-width: 0; padding-left: 3px; line-height: 1.15; }
+.bf-out { font-weight: 800; font-size: 0.82rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text); }
+.out-won .bf-out { color: #8af5c4; }
+.out-lost .bf-out { color: #ff9c99; }
+.out-tie .bf-out { color: #ffd98a; }
+.bf-at { font-weight: 700; font-size: 0.78rem; letter-spacing: 0.08em; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ---------- fullscreen battle mode (body.focus-mode) ----------
+   The board as large as the screen allows; a slim top bar (players, clocks, score); a right rail with the
+   battle feed and losses. Chat, log, layouts, the room list and the site header are out of the way. */
+body.focus-mode .site-header,
+body.focus-mode .invite,
+body.focus-mode .tc-info .eyebrow,
+body.focus-mode #tcLabel,
+body.focus-mode #layoutsPanel,
+body.focus-mode #roomPanel,
+body.focus-mode .log-panel,
+body.focus-mode .chat-panel,
+body.focus-mode:not([data-phase='setup']) #rankPanel { display: none !important; }
+body.focus-mode .app-shell { max-width: none; padding: 8px clamp(8px, 1.4vw, 16px); }
+body.focus-mode #game { animation: focusIn 180ms ease-out; } /* opacity only: a transform would trap the fixed layers */
+@keyframes focusIn { from { opacity: 0; } }
+/* browser fullscreen draws #game alone, without the page background */
+#game:fullscreen { background: var(--ink); overflow-y: auto; padding: 8px clamp(8px, 1.4vw, 16px); }
+
+body.focus-mode .hud {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+body.focus-mode .tc-info { grid-area: 1 / 1; justify-self: start; }
+body.focus-mode .matchup { grid-area: 1 / 2; }
+body.focus-mode .hud-tools { grid-area: 1 / 3; justify-self: end; }
+
+body.focus-mode .banner { padding: 6px 12px; margin-bottom: 8px; font-size: 0.92rem; }
+
+body.focus-mode .game-area {
+  grid-template-columns: minmax(0, 1fr) clamp(230px, 22vw, 300px);
+  grid-template-rows: auto 1fr;
+  grid-template-areas: 'board controls' 'board rail';
+  gap: 10px 14px;
+}
+/* ~148px is the top bar, the banner strip and the padding; 1.44 is about the board's width-to-height ratio */
+body.focus-mode .board-wrapper { grid-area: board; max-width: min(100%, calc((100vh - 148px) * 1.44)); }
+@supports (height: 100dvh) {
+  body.focus-mode .board-wrapper { max-width: min(100%, calc((100dvh - 148px) * 1.44)); }
+}
+body.focus-mode .board-wrapper.my-turn { animation-name: turnGlowStrong; }
+@keyframes turnGlowStrong {
+  0%, 100% { box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--glow); }
+  50% { box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), 0 0 64px 8px var(--glow); }
+}
+body.focus-mode .sidebar-right { grid-area: controls; grid-template-columns: minmax(0, 1fr); }
+body.focus-mode .sidebar-left { grid-area: rail; align-content: start; gap: 10px; }
+body.focus-mode #battleFeed { order: -1; }
+body.focus-mode .sidebar-left .panel, body.focus-mode .panel.controls { padding: 10px; }
+body.focus-mode .panel.controls { gap: 6px; }
+body.focus-mode .controls .btn { padding: 6px 10px; font-size: 0.8rem; }
+body.focus-mode .battle-list { max-height: 42vh; }
+body.focus-mode .piece-tray { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
+
+@media (min-width: 761px) {
+  /* one-line status strip */
+  body.focus-mode .banner { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.focus-mode .banner::before { margin-right: 8px; }
+}
+@media (max-width: 760px) {
+  body.focus-mode .hud { grid-template-columns: minmax(0, 1fr) auto; }
+  body.focus-mode .tc-info { grid-area: 1 / 1; }
+  body.focus-mode .hud-tools { grid-area: 1 / 2; }
+  body.focus-mode .matchup { grid-area: 2 / 1 / 3 / 3; }
+  body.focus-mode .game-area { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: 'board' 'controls' 'rail'; }
+  body.focus-mode .battle-list { max-height: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  body.focus-mode #game { animation: none; } /* no fade into the battle view */
 }

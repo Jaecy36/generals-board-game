@@ -5,12 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0a0e13" />
   <title>Generals Online</title>
+  <!-- the skin's page background before any stylesheet or font arrives (skins.js does the rest) -->
+  <script>try { var s = localStorage.getItem('generals:skin'); if (s === 'command' || s === 'field' || s === 'keep') document.documentElement.dataset.skin = s; } catch (e) {}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700;800&family=Saira+Stencil+One&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="skins.css" />
 </head>
 <body>
+  <script src="skins.js"></script><!-- first, so the saved skin is on before anything is drawn -->
   <div class="app-shell">
     <header class="site-header">
       <div class="brand">
@@ -26,8 +30,13 @@
       <div class="header-actions">
         <div id="accountBox" class="account-box hidden">
           <span id="userBadge" class="user-badge"><span class="sr-only">Signed in as </span><span id="userName" class="user-name"></span><span id="userGuest" class="tag guest-tag hidden">guest</span></span>
+          <button id="renameBtn" class="btn ghost small hidden" type="button">Change username</button>
           <button id="addPwBtn" class="btn ghost small hidden" type="button">Add password</button>
           <button id="signOutBtn" class="btn ghost small" type="button">Sign out</button>
+        </div>
+        <div class="skin-wrap">
+          <button id="skinBtn" class="btn ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="skinMenu" title="Change how the game looks (only you see it)">Skin</button>
+          <div id="skinMenu" class="skin-menu" role="menu" aria-label="Skin" hidden></div>
         </div>
         <button id="soundBtn" class="icon-btn" type="button" aria-pressed="true" title="Sound on/off">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z" /><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /><path class="mute" d="M16 9l5 6M21 9l-5 6" /></svg>
@@ -77,22 +86,33 @@
         <p class="signed-in-line">Signed in as <strong id="signedInName"></strong> <span id="signedInGuest" class="tag guest-tag hidden">guest</span></p>
         <p id="guestNote" class="hint hidden">Guest names are released after 30 days without a game. Use Add password at the top to keep yours as a full account.</p>
       </div>
-      <p id="lockHint" class="hint lock-hint">Sign in or play as a guest to create or join a game.</p>
+      <p id="lockHint" class="hint lock-hint">Sign in or play as a guest to find a match, create a room or join one.</p>
       <div class="lobby-actions">
-        <div class="lobby-card">
-          <h3>New game</h3>
-          <p>Create a game and send the invite link to a friend.</p>
-          <label class="field-label" for="tcSelect">Time control</label>
-          <select id="tcSelect"></select>
-          <button id="createBtn" class="btn primary" type="button" disabled>Create game</button>
+        <div class="lobby-card quick-card">
+          <h3>Quick match</h3>
+          <p>Play the next commander looking for a game with the same time control.</p>
+          <label class="field-label" for="qmTc">Time control</label>
+          <div class="join-row">
+            <select id="qmTc"></select>
+            <button id="qmBtn" class="btn primary" type="button" disabled>Find a match</button>
+          </div>
+          <p id="qmStatus" class="qm-status" role="status" aria-live="polite"></p>
         </div>
         <div class="lobby-card">
-          <h3>Join a friend</h3>
-          <p>Open their invite link, or type the 5-letter code.</p>
+          <h3>Private room</h3>
+          <p>Make a room and send the invite link. Friends can sit down or watch.</p>
+          <label class="field-label" for="tcSelect">Time control</label>
+          <select id="tcSelect"></select>
+          <button id="createBtn" class="btn primary" type="button" disabled>Create room</button>
+        </div>
+        <div class="lobby-card">
+          <h3>Join a room</h3>
+          <p>Open an invite link, or type the 5-letter code.</p>
           <div class="join-row">
-            <input id="codeInput" type="text" maxlength="5" placeholder="CODE" autocomplete="off" />
+            <input id="codeInput" type="text" maxlength="5" placeholder="CODE" autocomplete="off" aria-label="Room code" />
             <button id="joinBtn" class="btn primary" type="button" disabled>Join</button>
           </div>
+          <label class="check-row" for="watchBox"><input id="watchBox" type="checkbox" /> Just watch</label>
         </div>
       </div>
       <div id="lobbyStatus" class="status" role="status"></div>
@@ -109,7 +129,7 @@
     <section id="game" class="game hidden">
       <div class="hud">
         <div class="invite">
-          <span class="eyebrow">Game code</span>
+          <span class="eyebrow">Room code</span>
           <strong id="codeLabel"></strong>
           <button id="copyLinkBtn" class="btn ghost small" type="button">Copy invite link</button>
         </div>
@@ -123,12 +143,23 @@
           <div id="scoreLabel" class="score"></div>
           <div id="playerRed" class="player red"></div>
         </div>
+        <div class="hud-tools">
+          <div class="skin-wrap hud-skin">
+            <button id="skinBtnFocus" class="btn ghost small" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="skinMenu" title="Change how the game looks (only you see it)">Skin</button>
+          </div>
+          <button id="fullscreenBtn" class="btn ghost small" type="button" aria-pressed="false" aria-keyshortcuts="F" title="Fullscreen battle view (F)">Fullscreen</button>
+        </div>
       </div>
 
       <div id="banner" class="banner" role="status"></div>
 
       <div class="game-area">
         <aside class="sidebar-left">
+          <div id="setupPanel" class="panel setup-panel">
+            <h3 id="armyTitle" class="panel-title">Your army</h3>
+            <div id="pieceTray" class="piece-tray" role="group" aria-labelledby="armyTitle"></div>
+            <p class="hint setup-hint">Pick a piece, then a square on your three rows. Click a placed piece to move or swap it; double-click to take it back.</p>
+          </div>
           <section id="layoutsPanel" class="panel layouts-panel hidden" aria-labelledby="layoutsTitle">
             <h3 id="layoutsTitle" class="panel-title">Your layouts</h3>
             <ul id="layoutList" class="layout-list"></ul>
@@ -138,17 +169,24 @@
             </div>
             <p id="layoutNote" class="hint layout-note hidden">Place all 21 pieces to save them as a layout.</p>
           </section>
-          <div id="setupPanel" class="panel">
-            <h3 class="panel-title">Your army</h3>
-            <p class="hint">Pick a piece, then a square on your three rows. Click a placed piece to move or swap it; double-click to take it back.</p>
-            <div id="pieceTray" class="piece-tray"></div>
-          </div>
           <div id="lossPanel" class="panel hidden">
-            <h3 class="panel-title">Enemy losses</h3>
-            <div id="enemyPips" class="pips" aria-label="Enemy pieces eliminated"></div>
-            <h3 class="panel-title">Your losses</h3>
-            <div id="ownLost" class="lost-list"></div>
+            <div id="playerLoss">
+              <h3 class="panel-title">Enemy losses</h3>
+              <div id="enemyPips" class="pips" aria-label="Enemy pieces eliminated"></div>
+              <h3 class="panel-title">Your losses</h3>
+              <div id="ownLost" class="lost-list"></div>
+            </div>
+            <div id="watchLoss" class="hidden">
+              <h3 id="blueLossTitle" class="panel-title">Blue losses</h3>
+              <div id="blueLossPips" class="pips team-blue"></div>
+              <h3 id="redLossTitle" class="panel-title">Red losses</h3>
+              <div id="redLossPips" class="pips team-red"></div>
+            </div>
           </div>
+          <section id="battleFeed" class="panel battle-feed hidden" aria-labelledby="battleFeedTitle">
+            <h3 id="battleFeedTitle" class="panel-title">Who eats whom</h3>
+            <ol id="battleList" class="battle-list"></ol>
+          </section>
           <details id="rankPanel" class="panel rank-panel" open>
             <summary class="panel-title">Who beats whom</summary>
             <p id="rankFocus" class="rank-focus">Hover a rank, or select a piece, to see what it beats.</p>
@@ -180,14 +218,24 @@
             </div>
             <div id="overControls" class="button-row hidden">
               <button id="rematchBtn" type="button" class="btn primary">Rematch</button>
-              <button id="leaveBtn" type="button" class="btn ghost">New game</button>
+            </div>
+            <div id="roomControls" class="button-row room-controls hidden">
+              <button id="flipBtn" type="button" class="btn ghost hidden" aria-pressed="false">Flip board</button>
+              <button id="sitBtn" type="button" class="btn primary hidden">Take a seat</button>
+              <button id="findMatchBtn" type="button" class="btn primary hidden">Find new match</button>
+              <button id="leaveTableBtn" type="button" class="btn ghost hidden">Leave table</button>
+              <button id="leaveRoomBtn" type="button" class="btn ghost hidden">Leave room</button>
             </div>
           </div>
-          <div class="panel">
+          <section id="roomPanel" class="panel room-panel hidden" aria-labelledby="roomTitle">
+            <h3 id="roomTitle" class="panel-title">In this room</h3>
+            <ul id="memberList" class="member-list"></ul>
+          </section>
+          <div class="panel log-panel">
             <h3 class="panel-title">Battle log</h3>
             <ol id="log" class="log"></ol>
           </div>
-          <div class="panel">
+          <div class="panel chat-panel">
             <h3 class="panel-title">Comms</h3>
             <div id="chat" class="chat"></div>
             <form id="chatForm" class="chat-form">
@@ -210,14 +258,19 @@
     <form method="dialog"><button class="btn ghost small close" type="submit">Close</button></form>
     <h2>How to play</h2>
     <ol>
-      <li><strong>Setup.</strong> Place all 21 pieces on your first three rows (6 squares stay empty). Your opponent can't see your ranks, ever, until the game ends. You can save up to 5 layouts (names of 1 to 24 characters) and mark one as your default: it is placed for you when setup begins and after a rematch, and you can Load any other.</li>
+      <li><strong>Setup.</strong> Place all 21 pieces on your first three rows (6 squares stay empty). Your opponent can't see your ranks, ever, until the game ends. You can save up to 5 layouts (names of 1 to 24 characters) and mark one as your default: it is placed for you when setup begins and after a rematch, and you can Load any other. After you place a piece, the next rank is held for you; click a placed piece to move it instead, and the hold comes back after the move.</li>
       <li><strong>Move.</strong> Take turns moving one piece one square forward, back, left or right. No diagonals.</li>
       <li><strong>Challenge.</strong> Move onto an enemy piece to challenge it. The higher rank wins and the loser is removed. Equal ranks are both removed. You only learn whether you won or lost, not what you fought.</li>
       <li><strong>Win</strong> by capturing the enemy Flag, or by moving your Flag to the opponent's back row. If an enemy piece is right beside it (not diagonally) when it arrives, it must survive one more turn.</li>
       <li><strong>Draws.</strong> 50 moves each without a challenge is a draw. You can't repeat the same position a third time. You can offer a draw or resign at any time.</li>
-      <li><strong>Clocks.</strong> The game creator picks a time control. Each player has a clock that runs only on their turn and gains a few seconds after every move; if yours reaches zero, you lose. Setup also has a time limit once both players are in: when it runs out, your default layout is placed first (only on free squares, for pieces not yet placed), then any pieces still left are placed at random, and you are made ready.</li>
+      <li><strong>Clocks.</strong> Whoever creates a room picks its time control; in a quick match, you pick the one you queue for. Each player has a clock that runs only on their turn and gains a few seconds after every move; if yours reaches zero, you lose. Setup also has a time limit once both players are in: when it runs out, your default layout is placed first (only on free squares, for pieces not yet placed), then any pieces still left are placed at random, and you are made ready.</li>
       <li><strong>Leaderboard.</strong> Every finished game counts toward the all-time leaderboard under your username: win 3 points, draw 1, loss 0. Games that end during setup don't count.</li>
-      <li><strong>Accounts.</strong> Create an account with a username and a password, or play as a guest with just a name. Your seat belongs to you, so after a refresh or on another device you get it back. A guest name is released after 30 days without a game; use Add password to turn a guest into a full account and keep the name, record and layouts.</li>
+      <li><strong>Accounts.</strong> Create an account with a username and a password, or play as a guest with just a name. You can change your username once (Change username in the header); your record and layouts stay with you. Your seat belongs to you, so after a refresh or on another device you get it back. A guest name is released after 30 days without a game; use Add password to turn a guest into a full account and keep the name, record and layouts.</li>
+      <li><strong>Quick match.</strong> Pick a time control and Find a match: you are paired with the next player waiting for the same time control. A quick match has no spectators. When it ends you can Rematch, Find new match or go back to the Lobby. Leaving the table or going to the Lobby takes you out of the room.</li>
+      <li><strong>Private rooms.</strong> The first person to join a room takes the open seat, unless they tick Just watch. Everyone else watches. Until both seats have been filled, a spectator can also Take a seat. After that, a free seat is filled only by invitation (it expires after 60 seconds, one at a time), or by Take a seat when nobody is seated. You can Leave table during setup or after the game ends, and the score starts again for each pair. Leave room takes you back to the lobby: spectators can leave at any time, players when Leave table is allowed. A room holds up to 30 people.</li>
+      <li><strong>Spectators.</strong> During setup they see no pieces, only how many each side has placed. During play they see both armies as blank backs, and no ranks until the game ends. Their chat lines are tagged spectator.</li>
+      <li><strong>Fullscreen.</strong> Press F or click Fullscreen for a big board and a Who eats whom feed of your own ranks. Esc leaves.</li>
+      <li><strong>Skins.</strong> Command, Field Manual or Keep, from the Skin menu. Only you see your skin, and it is saved on your account (guests too).</li>
     </ol>
     <h3>Who beats whom</h3>
     <table>
@@ -256,6 +309,22 @@
     </form>
   </dialog>
 
+  <!-- CHANGE USERNAME (once) -->
+  <dialog id="renameDialog" class="rules account-dialog" aria-labelledby="renameTitle">
+    <form id="renameForm" class="auth-form" novalidate>
+      <h2 id="renameTitle">Change username</h2>
+      <p class="hint">Now: <strong id="renameCurrent"></strong>. Your record and layouts stay with you.</p>
+      <label class="field-label" for="renameInput">New username</label>
+      <input id="renameInput" type="text" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="renameRule" />
+      <p id="renameRule" class="hint">You can do this once. 3 to 20 letters, numbers, - or _.</p>
+      <p id="renameError" class="form-error" role="alert"></p>
+      <div class="button-row">
+        <button id="renameCancel" class="btn ghost" type="button">Cancel</button>
+        <button id="renameSubmit" class="btn primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- SAVE LAYOUT -->
   <dialog id="saveLayoutDialog" class="rules account-dialog" aria-labelledby="saveLayoutTitle">
     <form id="saveLayoutForm" class="auth-form" novalidate>
@@ -277,10 +346,22 @@
     </form>
   </dialog>
 
+  <!-- INVITATION TO TAKE A SEAT -->
+  <dialog id="inviteDialog" class="rules account-dialog invite-dialog" aria-labelledby="inviteTitle" aria-describedby="inviteText">
+    <h2 id="inviteTitle">Invitation</h2>
+    <p id="inviteText" class="invite-text"></p>
+    <p id="inviteCountdown" class="hint invite-countdown" role="timer"></p>
+    <div class="button-row">
+      <button id="inviteDecline" class="btn ghost" type="button">Decline</button>
+      <button id="inviteAccept" class="btn primary" type="button">Accept</button>
+    </div>
+  </dialog>
+
   <script src="/socket.io/socket.io.js"></script>
   <script src="sound.js"></script>
   <script src="fx.js"></script>
   <script src="account.js"></script>
+  <script src="setup-order.js"></script>
   <script src="client.js"></script>
 </body>
 </html>

@@ -6,13 +6,16 @@ const express = require('express');
 const A = require('./auth');
 
 const WRONG = 'Wrong username or password.';
+const USED = "You've already changed your username once.";
 
 // Unknown users (and guests, who have no password) still cost one scrypt run, so the response time
 // doesn't tell anyone which usernames exist. Made once, on first use.
 let dummyHash = null;
 const getDummyHash = () => (dummyHash ||= A.hashPassword(A.newToken()));
 
-const publicUser = (u) => ({ username: u.username, guest: u.guest });
+const SKINS = ['command', 'field', 'keep'];
+
+const publicUser = (u) => ({ username: u.username, guest: u.guest, skin: u.skin || 'command', canRename: !u.renamedAt });
 
 // Reads the session cookie. Returns { user, tokenHash, token, session } or null (no cookie, unknown or
 // expired session, or a user who no longer exists).
@@ -40,7 +43,8 @@ function tooMany(res, ms) {
   return res.status(429).json({ error: `Too many attempts, try again in ${minutes} minute${minutes === 1 ? '' : 's'}.` });
 }
 
-function accountRoutes(store, { loginLimiter, signupLimiter }) {
+// onRename(user) is called after a user changes their name, so the game server can update the rooms they are in.
+function accountRoutes(store, { loginLimiter, signupLimiter }, { onRename = () => {} } = {}) {
   const router = express.Router();
 
   // JSON only: with SameSite=Lax this keeps cross-site forms from posting here with the cookie.
@@ -119,7 +123,47 @@ function accountRoutes(store, { loginLimiter, signupLimiter }) {
     const problem = A.checkPassword(body(req).password);
     if (problem) return res.status(400).json({ error: problem });
     await store.setPassword(found.user.id, await A.hashPassword(body(req).password));
-    res.json({ user: { username: found.user.username, guest: false } });
+    res.json({ user: publicUser({ ...found.user, guest: false }) });
+  }));
+
+  router.post('/skin', wrap(async (req, res) => {
+    const found = await userFromCookie(store, req.headers.cookie);
+    if (!found) return res.status(401).json({ error: 'Sign in first.' });
+    const { skin } = body(req);
+    if (typeof skin !== 'string' || !SKINS.includes(skin)) return res.status(400).json({ error: 'Unknown skin.' });
+    await store.setSkin(found.user.id, skin);
+    res.json({ user: publicUser({ ...found.user, skin }) });
+  }));
+
+  // The one change of username. Same rules as a new name; counts against the sign-up limit like a new user:
+  // the name is checked synchronously and the attempt counted before the first await, so parallel requests
+  // can't all slip past the limit, and the count is taken back if the name is taken. Your own name, spelled
+  // exactly the same, is refused without using up the change (a change of letter case is a real change).
+  // The log line names the user id only.
+  router.post('/rename', wrap(async (req, res) => {
+    const wait = signupLimiter.retryAfter(req.ip);
+    if (wait) return tooMany(res, wait);
+    const name = A.cleanUsername(body(req).username);
+    if (name.error) return res.status(400).json({ error: name.error });
+    signupLimiter.hit(req.ip);
+    const found = await userFromCookie(store, req.headers.cookie);
+    if (!found) return res.status(401).json({ error: 'Sign in first.' });
+    if (found.user.renamedAt) return res.status(403).json({ error: USED });
+    if (name.username === found.user.username) return res.status(400).json({ error: "That's already your username." });
+    const result = await store.renameUser(found.user.id, name.username);
+    if (!result) return res.status(401).json({ error: 'Sign in first.' });
+    if (result.used) return res.status(403).json({ error: USED });
+    if (result.taken) {
+      signupLimiter.undo(req.ip);
+      return res.status(409).json({ error: 'That username is taken.' });
+    }
+    console.log(`User ${result.user.id} changed their username.`);
+    try {
+      onRename(result.user);
+    } catch (e) {
+      console.error('Could not update rooms after a rename:', e.message);
+    }
+    res.json({ user: publicUser(result.user) });
   }));
 
   router.post('/logout', wrap(async (req, res) => {
@@ -153,4 +197,4 @@ function accountRoutes(store, { loginLimiter, signupLimiter }) {
   return router;
 }
 
-module.exports = { accountRoutes, userFromCookie, renewIfDue };
+module.exports = { SKINS, accountRoutes, userFromCookie, renewIfDue };

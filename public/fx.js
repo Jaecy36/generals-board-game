@@ -5,6 +5,8 @@ const FX = (() => {
   const canvas = document.getElementById('fxCanvas');
   const ctx = canvas.getContext('2d');
   const overlay = document.getElementById('overlay');
+  // In browser fullscreen only the fullscreen element (the game section) is drawn, so loose effects go in there.
+  const layer = () => document.fullscreenElement || document.body;
   let particles = [];
   let running = false;
   let dpr = 1;
@@ -59,18 +61,28 @@ const FX = (() => {
     }
   }
 
+  // A skin may recolour the effects with CSS custom properties on <body> (`--fx-spark: #111 #d2561f`, space
+  // separated). Without them (the Command skin) the built-in colours below are used.
+  function cssVar(name) {
+    return getComputedStyle(document.body).getPropertyValue(`--fx-${name}`).trim();
+  }
+  function colors(name, fallback) {
+    const v = cssVar(name);
+    return v ? v.split(/\s+/) : fallback;
+  }
+
   const rand = (a, b) => a + Math.random() * (b - a);
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
-  function burst(x, y, { colors = ['#ffe39a', '#ffffff', '#f0c76a'], count = 28, speed = 7, life = 34, size = 3, shape = 'spark', gravity = 0.12, drag = 0.9 } = {}) {
-    const list = [];
+  function burst(x, y, { colors: list = colors('spark', ['#ffe39a', '#ffffff', '#f0c76a']), count = 28, speed = 7, life = 34, size = 3, shape = 'spark', gravity = 0.12, drag = 0.9 } = {}) {
+    const out = [];
     for (let i = 0; i < count; i++) {
       const a = rand(0, Math.PI * 2);
       const s = rand(speed * 0.35, speed);
       const l = Math.round(rand(life * 0.6, life));
-      list.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: l, maxLife: l, size: rand(size * 0.6, size), color: pick(colors), shape, gravity, drag, rot: a, spin: shape === 'spark' ? 0 : rand(-0.2, 0.2) });
+      out.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: l, maxLife: l, size: rand(size * 0.6, size), color: pick(list), shape, gravity, drag, rot: a, spin: shape === 'spark' ? 0 : rand(-0.2, 0.2) });
     }
-    add(list);
+    add(out);
   }
 
   function dust(x, y, colors) {
@@ -121,7 +133,7 @@ const FX = (() => {
     const g = entry.node;
     g.classList.add('fx-ghost');
     Object.assign(g.style, { left: `${entry.rect.left}px`, top: `${entry.rect.top}px`, width: `${entry.rect.width}px`, height: `${entry.rect.height}px` });
-    document.body.append(g);
+    layer().append(g);
     return g;
   }
 
@@ -130,17 +142,21 @@ const FX = (() => {
       const r = g.getBoundingClientRect();
       dust(...center(r), colors);
       g.animate(
-        [{ opacity: 1, transform: 'scale(1) rotate(0)' }, { opacity: 0, transform: `scale(0.4) rotate(${rand(-25, 25)}deg)`, filter: 'blur(2px)' }],
+        [{ opacity: 1, transform: 'scale(1) rotate(0)' }, { opacity: 0, transform: `scale(0.4) rotate(${rand(-25, 25)}deg)`, filter: cssVar('shatter-filter') || 'blur(2px)' }],
         { duration: 380, easing: 'ease-in', fill: 'forwards' }
       ).onfinish = () => g.remove();
     }, reduced ? 0 : delay);
   }
 
-  const TEAM_COLORS = { blue: ['#8cc0ff', '#3d8bfd', '#cfe3ff'], red: ['#ffa3a0', '#f0524f', '#ffd6d4'] };
+  // Read when used, so a skin change takes effect at once.
+  const TEAM_COLORS = {
+    get blue() { return colors('team-blue', ['#8cc0ff', '#3d8bfd', '#cfe3ff']); },
+    get red() { return colors('team-red', ['#ffa3a0', '#f0524f', '#ffd6d4']); }
+  };
 
   /**
    * Animates the freshly rendered board compared with the snapshot taken before it.
-   * info: { phase, setup, move: {from,to,color,challenge} | null, you }
+   * info: { phase, setup, move: {from,to,color,challenge} | null, you } (you is null for spectators)
    */
   function animateBoard(board, before, info) {
     if (!before) return;
@@ -188,10 +204,15 @@ const FX = (() => {
       }
       setTimeout(() => {
         burst(tx, ty, { count: 34, speed: 9 });
-        burst(tx, ty, { colors: ['#ffffff'], count: 8, speed: 3, life: 14, size: 7, shape: 'dot' });
+        burst(tx, ty, { colors: colors('impact', ['#ffffff']), count: 8, speed: 3, life: 14, size: 7, shape: 'dot' });
         const cell = board.querySelector(`.cell[data-r="${move.to[0]}"][data-c="${move.to[1]}"]`);
-        if (cell && !reduced) cell.animate([{ backgroundColor: 'rgba(255,240,200,0.9)' }, { backgroundColor: 'rgba(255,240,200,0)' }], { duration: 420, easing: 'ease-out' });
+        if (cell && !reduced) cell.animate([{ backgroundColor: cssVar('flash') || 'rgba(255,240,200,0.9)' }, { backgroundColor: cssVar('flash-end') || 'rgba(255,240,200,0)' }], { duration: 420, easing: 'ease-out' });
         shake(board.closest('.board-wrapper'));
+        if (!info.you) {
+          // spectators: the outcome from no one's side
+          floatText(tx, ty - 10, { attacker: 'Attacker won', defender: 'Defender held', both: 'Both fell' }[move.challenge], 'tie');
+          return;
+        }
         const mine = move.color === info.you;
         const result = move.challenge === 'both' ? 'tie' : (move.challenge === 'attacker') === mine ? 'won' : 'lost';
         floatText(tx, ty - 10, { won: 'Won', lost: 'Lost', tie: 'Both fell' }[result], result);
@@ -217,7 +238,7 @@ const FX = (() => {
     t.textContent = text;
     t.style.left = `${x}px`;
     t.style.top = `${y}px`;
-    document.body.append(t);
+    layer().append(t);
     setTimeout(() => t.remove(), 1600);
   }
 
@@ -255,5 +276,5 @@ const FX = (() => {
     card.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).onfinish = () => card.remove();
   }
 
-  return { snapshot, animateBoard, burst, confetti, shake, floatText, title, clearTitle, TEAM_COLORS, reduced };
+  return { snapshot, animateBoard, burst, confetti, shake, floatText, title, clearTitle, TEAM_COLORS, colors, reduced };
 })();

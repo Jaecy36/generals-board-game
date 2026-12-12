@@ -6,9 +6,12 @@ player can't see. Move, challenge, bluff, and capture the enemy Flag.
 ## Play with friends
 
 1. Sign in first: create an account (username and password) or play as a guest (just a name).
-2. One player picks a time control and clicks **Create game**.
-3. Click **Copy invite link** and send it to your friend. They open it, sign in the same way and click **Join**.
-4. Both set up their armies (or click **Random setup**, or **Load** a saved layout) and click **Ready**.
+2. One player picks a time control and clicks **Create room**. They sit in blue.
+3. Click **Copy invite link** and send it to your friend, or tell them the room code. They open the link (or type the
+   code in the lobby), sign in the same way and click **Join**: the first to join takes the open seat. Anyone else who
+   joins watches.
+4. Both set up their armies (or click **Random setup**, or **Load** a saved layout) and click **Ready**. After you place a piece the next rank is held for you; click a placed
+piece to move it instead and the hold comes back after the move.
 
 Your username is your name on the all-time **leaderboard** (header button, and the Hall of fame in the lobby). The **Who beats whom** chart beside the board shows what every rank beats; hover a rank or
 select one of your pieces to highlight what it beats (green) and what beats it (red).
@@ -24,6 +27,7 @@ The visual and audio design is described in [docs/DESIGN.md](docs/DESIGN.md).
 
 - **Usernames** are 3 to 20 characters: ASCII letters, numbers, `_` and `-`, unique ignoring case. **Passwords** need at
   least 8 characters. Passwords are hashed with scrypt; you stay signed in for 30 days through an HttpOnly cookie.
+  You can change your username once (Change username in the header); your record and layouts stay with you.
 - **Guests** pick a name only. A guest name is released after 30 days without a game (never while the guest is seated in
   a room). **Add password** in the header turns a guest into a full account and keeps the name, record and layouts.
   Signing out as a guest asks for confirmation, because the guest can't sign back in.
@@ -66,7 +70,8 @@ game ends, so they can't be seen with the browser's developer tools.
 - You can't make a move that repeats the same position a third time. Pick a different move.
 - Draw by agreement: one player offers, the other accepts.
 
-**Clocks:** the player who creates the game picks a time control:
+**Clocks:** the player who creates a room picks its time control; in a quick match, each player picks the time control
+they queue for and is paired with someone who picked the same one:
 
 | Time control | Clock each | Added per move | Setup time |
 |---|---|---|---|
@@ -83,6 +88,34 @@ random, and is made ready. A rematch keeps the same time control.
 **Leaderboard:** every finished game counts for both users: win 3 points, draw 1, loss 0. Guests appear too, tagged as guests.
 Ranking is by points, then wins, then fewest losses. It also shows win rate and the current and best win streak.
 Games that end during setup don't count, and neither does a game where both seats are the same user.
+
+## Quick match, private rooms and spectators
+
+- **Quick match:** pick a time control in the lobby and click **Find a match**. You are paired with the next player
+  waiting for the same time control, never with yourself. **Cancel** leaves the queue. A quick match has no spectators
+  and no invitations; afterwards you can **Rematch**, **Find new match** or go back to the **Lobby**. Leaving the
+  table or going to the **Lobby** takes you out of the room.
+- **Private room:** the creator sits in blue. The first person to join takes the open seat, unless they tick **Just
+  watch**; everyone else watches. Until both seats have been filled, a spectator can also click **Take a seat**. After
+  that, a free seat is filled only by an invitation from a seated player (it expires after 60 seconds, one at a time),
+  or by **Take a seat** when nobody is seated. A room holds up to 30 people.
+- **Leave table** works during setup or after the game ends (otherwise: "Finish or resign the game before leaving the
+  table."). The leaver becomes a spectator, the other player stays seated with their default layout placed again, and
+  the score starts again for each pair of players.
+- **Leave room** takes you back to the lobby. Spectators can leave at any time, players whenever **Leave table** is
+  allowed.
+- **Spectators** see no pieces during setup, only how many each side has placed. During play they see both armies as
+  blank backs, and they get no ranks until the game ends. Their chat lines are tagged "spectator". The server enforces
+  this: it never sends them a rank.
+
+## Fullscreen, auto-hold and skins
+
+- **Fullscreen:** press **F** or click **Fullscreen** for a big board with a **Who eats whom** feed of battle results.
+  It shows only your own ranks (the enemy's stay "?"). **Esc** leaves.
+- **Setup auto-hold:** after you place a piece, the next rank is held for you. Clicking a placed piece pauses the hold
+  so you can move or swap it; it resumes after the move.
+- **Skins:** Command (default), Field Manual and Keep, from the **Skin** menu. Only you see your skin, and it is saved
+  on your account (guests too).
 
 ## Run it locally
 
@@ -130,7 +163,7 @@ wiped then, which is why accounts, layouts and the leaderboard need `DATABASE_UR
 | `server.js` | Express and Socket.io: rooms, seats, rejoining, time controls and timers, and building each player's view (with enemy ranks hidden). Also serves `/api/leaderboard` and `/api/rules` (the "who beats whom" chart, computed from `game.js`). |
 | `store.js` | Storage for accounts, sessions, layouts and the leaderboard: a JSON file locally, or Postgres when `DATABASE_URL` is set. |
 | `auth.js` | Password hashing (scrypt), sign-in sessions and rate limits. |
-| `accounts.js` | The sign-in routes under `/api/auth`: create account, sign in, guest, add password, sign out, who am I. (Saved layouts go over the socket in `server.js`.) |
+| `accounts.js` | The sign-in routes under `/api/auth`: create account, sign in, guest, add password, change username, sign out, who am I. (Saved layouts go over the socket in `server.js`.) |
 | `scripts/reset-password.js` | `npm run reset-password -- <username>`: sets a new random password. |
 | `public/` | The browser client: lobby, board, setup tray, log and chat. `account.js` does the sign-in card and header account controls; the layouts panel is in `client.js`. `fx.js` does the animations and particles; `sound.js` synthesises the sound effects. |
 | `test/game.test.js` | Unit tests for the rules and clocks (`npm test`). |

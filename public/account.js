@@ -1,16 +1,19 @@
 /* Who is signed in, and the controls for it: the lobby sign-in card, the header badge, the guest
-   "Add password" dialog and Sign out. The session is an HttpOnly cookie set by the server, so this file
+   "Add password" dialog, the one-time "Change username" dialog and Sign out. The session is an HttpOnly cookie set by the server, so this file
    never sees a token: it only calls /api/auth/* and shows the answers. The server's own error text is
    always what the player reads. */
 const Account = (() => {
   const $ = (id) => document.getElementById(id);
   const GUEST_SIGN_OUT = "You're a guest: signing out loses this name and its record unless you add a password first.";
   const OFFLINE = "Can't reach the server. Check your connection and try again.";
-  const BUTTONS = ['loginBtn', 'registerBtn', 'guestBtn', 'addPwBtn', 'signOutBtn', 'upgradeSubmit'];
+  const BUTTONS = ['loginBtn', 'registerBtn', 'guestBtn', 'addPwBtn', 'renameBtn', 'signOutBtn', 'upgradeSubmit', 'renameSubmit'];
 
-  let user = null; // { username, guest } or null
+  let user = null; // { username, guest, skin, canRename } or null
   let onChange = () => {};
   let notify = () => {};
+  let onRename = () => {};
+
+  const fromServer = (u) => (u ? { username: String(u.username), guest: Boolean(u.guest), skin: u.skin, canRename: Boolean(u.canRename) } : null);
   let busy = false;
 
   async function call(method, path, body) {
@@ -55,11 +58,14 @@ const Account = (() => {
     $('userName').textContent = user.username;
     $('userBadge').title = `Signed in as ${user.username}${user.guest ? ' (guest)' : ''}`;
     for (const id of ['signedInGuest', 'userGuest', 'guestNote', 'addPwBtn']) $(id).classList.toggle('hidden', !user.guest);
+    $('renameBtn').classList.toggle('hidden', !user.canRename);
   }
 
   // Changes who is signed in and tells client.js (which reconnects its socket so the server sees the cookie).
-  function setUser(next) {
-    user = next ? { username: String(next.username), guest: Boolean(next.guest) } : null;
+  // how tells skins.js which skin wins: 'new' account, 'login' to an existing one, 'same' account, 'signout'.
+  function setUser(next, how) {
+    user = fromServer(next);
+    if (typeof Skins !== 'undefined') Skins.fromUser(user, user ? how : 'signout');
     render();
     onChange(user);
   }
@@ -76,7 +82,7 @@ const Account = (() => {
     }
     $('loginPass').value = '';
     setStatus('');
-    setUser(res.data.user);
+    setUser(res.data.user, path === 'login' ? 'login' : 'new');
   }
 
   const credentials = () => ({ username: $('loginUser').value, password: $('loginPass').value });
@@ -98,7 +104,7 @@ const Account = (() => {
   // The server ended this session (signed out elsewhere, password reset, guest released).
   function signedOutByServer(message) {
     if (!user) return;
-    if ($('upgradeDialog').open) $('upgradeDialog').close();
+    for (const id of ['upgradeDialog', 'renameDialog']) if ($(id).open) $(id).close();
     setUser(null);
     setStatus(message || "You've been signed out.", 'error');
   }
@@ -140,8 +146,49 @@ const Account = (() => {
       return;
     }
     $('upgradeDialog').close();
-    setUser(res.data.user);
+    setUser(res.data.user, 'same');
     notify('Password added. Sign in with it on any device.');
+  }
+
+  // ---------- change username (once) ----------
+
+  function openRename() {
+    if (!user || !user.canRename) return;
+    $('renameCurrent').textContent = user.username;
+    $('renameInput').value = '';
+    $('renameError').textContent = '';
+    $('renameDialog').showModal();
+    $('renameInput').focus();
+  }
+
+  async function submitRename(e) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    $('renameError').textContent = '';
+    const res = await call('POST', 'rename', { username: $('renameInput').value });
+    setBusy(false);
+    if (!res.ok) {
+      if (res.status === 401) { // the session is gone: show the sign-in card again
+        $('renameDialog').close();
+        signedOutByServer(res.error);
+        return;
+      }
+      if (res.status === 403) { // already used (in another tab or device): the button goes
+        user.canRename = false;
+        render();
+      }
+      $('renameError').textContent = res.error;
+      $('renameInput').focus();
+      return;
+    }
+    // Same account, same socket (the server renames it in every room), so no reconnect: just show the name.
+    user = fromServer(res.data.user);
+    render();
+    $('renameDialog').close();
+    $('signOutBtn').focus(); // the Change username button that opened the dialog is gone now
+    notify(`You're now ${user.username}.`);
+    onRename(user);
   }
 
   // ---------- start ----------
@@ -150,6 +197,7 @@ const Account = (() => {
   async function init(changeHandler, options = {}) {
     onChange = changeHandler || onChange;
     notify = options.notify || notify;
+    onRename = options.onRename || onRename;
 
     $('loginForm').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -164,9 +212,13 @@ const Account = (() => {
     $('addPwBtn').addEventListener('click', openUpgrade);
     $('upgradeForm').addEventListener('submit', submitUpgrade);
     $('upgradeCancel').addEventListener('click', () => $('upgradeDialog').close());
+    $('renameBtn').addEventListener('click', openRename);
+    $('renameForm').addEventListener('submit', submitRename);
+    $('renameCancel').addEventListener('click', () => $('renameDialog').close());
 
     const res = await call('GET', 'me');
-    user = res.ok && res.data.user ? { username: String(res.data.user.username), guest: Boolean(res.data.user.guest) } : null;
+    user = res.ok ? fromServer(res.data.user) : null;
+    if (typeof Skins !== 'undefined') Skins.fromUser(user, 'me');
     if (!res.ok && res.status !== 401) setStatus("Couldn't check your sign-in. Reload the page to try again.", 'error');
     render();
     return user;
