@@ -724,8 +724,8 @@ body[data-color='red'] .pip.down { background: linear-gradient(160deg, #2d6fd6, 
 .pip.down::after { content: '✕'; display: grid; place-items: center; height: 100%; font-size: 0.7rem; color: rgba(255, 255, 255, 0.75); }
 .lost-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .lost-list .hint { grid-column: 1 / -1; margin: 0; }
-.lost-item { position: relative; border-radius: 6px; overflow: hidden; background: #f4efe2; filter: grayscale(1) brightness(0.65); }
-.lost-item img { width: 100%; display: block; aspect-ratio: 1.6; object-fit: contain; }
+.lost-item { position: relative; border-radius: 6px; overflow: hidden; background: var(--face-bg); filter: grayscale(1) brightness(0.65); }
+.lost-item img { width: 100%; display: block; aspect-ratio: 50 / 33; object-fit: contain; }
 .lost-item .n { position: absolute; right: 3px; bottom: 1px; font-family: var(--font-ui); font-weight: 800; color: #111; font-size: 0.8rem; }
 
 /* ---------- who beats whom ---------- */
@@ -1126,6 +1126,10 @@ body.focus-mode .piece-tray { grid-template-columns: repeat(auto-fill, minmax(56
 
 /* ---------- touch screens: the board is played sideways ---------- */
 .rotate-notice { display: none; }
+/* the battle view's own Sound button: only where the site header (and its Sound button) is hidden */
+.hud-sound { display: none; }
+body.focus-mode .hud-sound { display: inline-flex; }
+body.focus-mode .hud-sound[aria-pressed='false'] { opacity: 0.6; }
 @media (pointer: coarse) and (orientation: portrait) {
   body[data-phase] .rotate-notice {
     position: fixed;
@@ -1153,15 +1157,18 @@ body.focus-mode .piece-tray { grid-template-columns: repeat(auto-fill, minmax(56
    sized to the height and kept in view, and everything else in one scrolling column on its right.
    ~100px is the top bar, the status strip and the padding; 1.38 is the board's width-to-height ratio here. */
 @media (orientation: landscape) and (max-height: 500px) {
-  body[data-phase] .site-header { display: none; }
+  body[data-phase] .site-header { display: none; } /* its Skin and Sound buttons have copies in the top bar */
+  body[data-phase] .hud-skin { display: flex; }
+  body[data-phase] .hud-sound { display: inline-flex; }
+  body[data-phase] .hud-sound[aria-pressed='false'] { opacity: 0.6; }
   body[data-phase] .app-shell, body.focus-mode[data-phase] .app-shell { max-width: none; padding: 6px 10px; }
   body[data-phase] #game .hud { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; padding: 0; }
   body[data-phase] .hud .eyebrow, body[data-phase] #tcLabel { display: none; }
-  body[data-phase] .matchup { width: auto; flex: 0 1 auto; min-width: 0; }
+  body[data-phase] .matchup { width: auto; flex: 0 0 auto; }
   body[data-phase] .player { padding: 3px 8px; min-width: 0; gap: 6px; }
   body[data-phase] .player .tag, body[data-phase] .player .you-tag { display: none; }
   body[data-phase] .pname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body[data-phase] .tc-info { flex: 0 1 auto; min-width: 0; }
+  body[data-phase] .tc-info { flex: 1 1 0; min-width: 0; }
   body[data-phase] .setup-clock { font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   body[data-phase] .invite strong { font-size: 1rem; }
   body[data-phase] .hud .btn.small { padding: 4px 8px; font-size: 0.72rem; }

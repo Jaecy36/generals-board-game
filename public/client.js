@@ -67,15 +67,20 @@ let battlesKey = ''; // what the battle feed last showed
 
 // ---------- sound toggle ----------
 
+// Two buttons: the header's, and the battle view's top bar copy (shown where the header is hidden).
 function syncSoundBtn() {
-  $('soundBtn').setAttribute('aria-pressed', String(!Sound.isMuted()));
-  $('soundBtn').title = Sound.isMuted() ? 'Sound off' : 'Sound on';
+  for (const id of ['soundBtn', 'soundBtnHud']) {
+    $(id).setAttribute('aria-pressed', String(!Sound.isMuted()));
+    $(id).title = Sound.isMuted() ? 'Sound off' : 'Sound on';
+  }
 }
-$('soundBtn').addEventListener('click', () => {
-  Sound.setMuted(!Sound.isMuted());
-  syncSoundBtn();
-  Sound.play('select');
-});
+for (const id of ['soundBtn', 'soundBtnHud']) {
+  $(id).addEventListener('click', () => {
+    Sound.setMuted(!Sound.isMuted());
+    syncSoundBtn();
+    Sound.play('select');
+  });
+}
 syncSoundBtn();
 
 // ---------- account & lobby ----------
@@ -451,19 +456,23 @@ $('fullscreenBtn').addEventListener('click', () => setFocusMode(!focusMode));
 let wantLandscape = false;
 const canLockLandscape = Boolean(screen.orientation && screen.orientation.lock && $('game').requestFullscreen);
 $('rotateLockBtn').classList.toggle('hidden', !canLockLandscape);
+function lockLandscape() {
+  try {
+    const locked = screen.orientation.lock('landscape');
+    if (locked && locked.catch) locked.catch(() => {}); // refused: the notice stays until the device turns
+  } catch { /* not supported */ }
+}
 $('rotateLockBtn').addEventListener('click', () => {
+  if (document.fullscreenElement) { lockLandscape(); return; } // already fullscreen (the battle view): just lock
   wantLandscape = true;
   setFocusMode(true);
+  // If the browser refused fullscreen there is no fullscreenchange: don't let a later Fullscreen tap lock unasked.
+  setTimeout(() => { if (!document.fullscreenElement) wantLandscape = false; }, 1500);
 });
 
 document.addEventListener('fullscreenchange', () => {
   syncLayers();
-  if (document.fullscreenElement && wantLandscape) {
-    try {
-      const locked = screen.orientation.lock('landscape');
-      if (locked && locked.catch) locked.catch(() => {}); // refused: the notice stays until the device turns
-    } catch { /* not supported */ }
-  }
+  if (document.fullscreenElement && wantLandscape) lockLandscape();
   if (!document.fullscreenElement) wantLandscape = false; // the browser drops the lock with fullscreen
   if (!document.fullscreenElement) setFocusMode(false); // Esc / F11 / the browser's own exit
   else if (!focusMode && document.exitFullscreen) document.exitFullscreen().catch(() => {}); // left focus mode before the browser answered
