@@ -995,6 +995,108 @@ body[data-color='red'] { --team: var(--red); --enemy-team: var(--blue); }
   .leaderboard .opt { display: none; }
 }
 
+/* ---------- who eats whom: the battle feed ---------- */
+.hud-tools { display: flex; align-items: center; gap: 8px; }
+.battle-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 300px; overflow-y: auto; }
+.battle-list .battle-empty { margin: 0; }
+.battle-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px 4px 5px;
+  border-radius: 8px;
+  border-left: 3px solid var(--line);
+  background: rgba(0, 0, 0, 0.16);
+  font-family: var(--font-ui);
+}
+.battle-item.out-won { border-left-color: var(--ok); }
+.battle-item.out-lost { border-left-color: var(--red); }
+.battle-item.out-tie { border-left-color: var(--warn); }
+.battle-item.out-neutral { border-left-color: var(--brass-dim); }
+.bf-piece { width: 36px; height: 27px; flex: none; }
+.bf-piece .unit { width: 100%; height: 100%; padding: 2px; border-radius: 5px; }
+.bf-piece .unit-face { border-radius: 3px; }
+.bf-piece .emblem { width: 52%; }
+.bf-vs { color: var(--brass); font-size: 0.9rem; line-height: 1; }
+.bf-text { display: grid; min-width: 0; padding-left: 3px; line-height: 1.15; }
+.bf-out { font-weight: 800; font-size: 0.82rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text); }
+.out-won .bf-out { color: #8af5c4; }
+.out-lost .bf-out { color: #ff9c99; }
+.out-tie .bf-out { color: #ffd98a; }
+.bf-at { font-weight: 700; font-size: 0.78rem; letter-spacing: 0.08em; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ---------- fullscreen battle mode (body.focus-mode) ----------
+   The board as large as the screen allows; a slim top bar (players, clocks, score); a right rail with the
+   battle feed and losses. Chat, log, layouts, the room list and the site header are out of the way. */
+body.focus-mode .site-header,
+body.focus-mode .invite,
+body.focus-mode .tc-info .eyebrow,
+body.focus-mode #tcLabel,
+body.focus-mode #layoutsPanel,
+body.focus-mode #roomPanel,
+body.focus-mode .log-panel,
+body.focus-mode .chat-panel,
+body.focus-mode:not([data-phase='setup']) #rankPanel { display: none !important; }
+body.focus-mode .app-shell { max-width: none; padding: 8px clamp(8px, 1.4vw, 16px); }
+body.focus-mode #game { animation: focusIn 180ms ease-out; } /* opacity only: a transform would trap the fixed layers */
+@keyframes focusIn { from { opacity: 0; } }
+/* browser fullscreen draws #game alone, without the page background */
+#game:fullscreen { background: var(--ink); overflow-y: auto; padding: 8px clamp(8px, 1.4vw, 16px); }
+
+body.focus-mode .hud {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+body.focus-mode .tc-info { grid-area: 1 / 1; justify-self: start; }
+body.focus-mode .matchup { grid-area: 1 / 2; }
+body.focus-mode .hud-tools { grid-area: 1 / 3; justify-self: end; }
+
+body.focus-mode .banner { padding: 6px 12px; margin-bottom: 8px; font-size: 0.92rem; }
+
+body.focus-mode .game-area {
+  grid-template-columns: minmax(0, 1fr) clamp(230px, 22vw, 300px);
+  grid-template-rows: auto 1fr;
+  grid-template-areas: 'board controls' 'board rail';
+  gap: 10px 14px;
+}
+/* ~148px is the top bar, the banner strip and the padding; 1.44 is about the board's width-to-height ratio */
+body.focus-mode .board-wrapper { grid-area: board; max-width: min(100%, calc((100vh - 148px) * 1.44)); }
+@supports (height: 100dvh) {
+  body.focus-mode .board-wrapper { max-width: min(100%, calc((100dvh - 148px) * 1.44)); }
+}
+body.focus-mode .board-wrapper.my-turn { animation-name: turnGlowStrong; }
+@keyframes turnGlowStrong {
+  0%, 100% { box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--glow); }
+  50% { box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), 0 0 64px 8px var(--glow); }
+}
+body.focus-mode .sidebar-right { grid-area: controls; grid-template-columns: minmax(0, 1fr); }
+body.focus-mode .sidebar-left { grid-area: rail; align-content: start; gap: 10px; }
+body.focus-mode #battleFeed { order: -1; }
+body.focus-mode .sidebar-left .panel, body.focus-mode .panel.controls { padding: 10px; }
+body.focus-mode .panel.controls { gap: 6px; }
+body.focus-mode .controls .btn { padding: 6px 10px; font-size: 0.8rem; }
+body.focus-mode .battle-list { max-height: 42vh; }
+
+@media (min-width: 761px) {
+  /* one-line status strip */
+  body.focus-mode .banner { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.focus-mode .banner::before { margin-right: 8px; }
+}
+@media (max-width: 760px) {
+  body.focus-mode .hud { grid-template-columns: minmax(0, 1fr) auto; }
+  body.focus-mode .tc-info { grid-area: 1 / 1; }
+  body.focus-mode .hud-tools { grid-area: 1 / 2; }
+  body.focus-mode .matchup { grid-area: 2 / 1 / 3 / 3; }
+  body.focus-mode .game-area { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: 'board' 'controls' 'rail'; }
+  body.focus-mode .battle-list { max-height: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  body.focus-mode #game { animation: none; } /* no fade into the battle view */
 }

@@ -58,6 +58,8 @@ let queuePending = false; // Find a match clicked, the server has not answered y
 let spectatorFlip = false; // spectators see the board from blue's side unless they flip it (local only)
 let roomKey = ''; // what the room list last showed, so unrelated updates don't rebuild it (and steal focus)
 let inviteAnswered = false; // Accept/Decline clicked: don't reopen the dialog before the server's answer
+let focusMode = false; // fullscreen battle mode: body.focus-mode, plus browser fullscreen where it is allowed
+let battlesKey = ''; // what the battle feed last showed
 
 // ---------- sound toggle ----------
 
@@ -110,8 +112,11 @@ function returnToLobby() {
   const url = new URL(location.href);
   url.searchParams.delete('game');
   history.replaceState(null, '', url);
+  battlesKey = '';
+  setFocusMode(false); // the lobby has no battle view
   delete document.body.dataset.color;
   delete document.body.dataset.role;
+  delete document.body.dataset.phase;
   document.title = 'Generals Online';
   $('game').classList.add('hidden');
   $('lobby').classList.remove('hidden');
@@ -359,6 +364,71 @@ $('inviteDialog').addEventListener('cancel', (e) => {
   answerInvite(false);
 });
 $('rulesBtn').addEventListener('click', () => $('rulesDialog').showModal());
+
+// ---------- fullscreen battle mode ----------
+// The F key or the HUD button switches the page to a focus layout (body.focus-mode: the board as large as the
+// screen allows, the battle feed and losses beside it) and asks the browser to put the game section in
+// fullscreen. iPhone Safari has no element fullscreen, so the layout must stand on its own; a refused request
+// is ignored. Leaving browser fullscreen (Esc, F11) leaves the focus layout too, and so does the lobby.
+
+// In browser fullscreen only #game is drawn, so the toast, title overlay and effects canvas move into it while
+// it lasts (fx.js puts its ghost tiles and floating text in the fullscreen element as well).
+const LAYERS = ['toast', 'overlay', 'fxCanvas'].map((id) => ({ node: $(id), parent: $(id).parentNode, next: $(id).nextSibling }));
+function syncLayers() {
+  const game = $('game');
+  const inside = document.fullscreenElement === game;
+  for (const l of LAYERS) {
+    if (inside && l.node.parentNode !== game) game.append(l.node);
+    else if (!inside && l.node.parentNode !== l.parent) l.parent.insertBefore(l.node, l.next);
+  }
+}
+
+function setFocusMode(on) {
+  on = Boolean(on && state);
+  if (on === focusMode) return;
+  focusMode = on;
+  document.body.classList.toggle('focus-mode', on);
+  const btn = $('fullscreenBtn');
+  btn.textContent = on ? 'Exit fullscreen' : 'Fullscreen';
+  btn.setAttribute('aria-pressed', String(on));
+  const game = $('game');
+  if (on) {
+    window.scrollTo(0, 0);
+    if (game.requestFullscreen && !document.fullscreenElement) {
+      try {
+        const asked = game.requestFullscreen();
+        if (asked && asked.catch) asked.catch(() => {});
+      } catch { /* not allowed here: the focus layout alone will do */ }
+    }
+  } else if (document.fullscreenElement && document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {});
+  }
+}
+
+$('fullscreenBtn').addEventListener('click', () => setFocusMode(!focusMode));
+
+document.addEventListener('fullscreenchange', () => {
+  syncLayers();
+  if (!document.fullscreenElement) setFocusMode(false); // Esc / F11 / the browser's own exit
+  else if (!focusMode && document.exitFullscreen) document.exitFullscreen().catch(() => {}); // left focus mode before the browser answered
+});
+
+// F toggles (not while typing or with a dialog open); Esc leaves. In browser fullscreen the browser itself
+// takes Esc and `fullscreenchange` does the rest.
+document.addEventListener('keydown', (e) => {
+  if (!state || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === 'Escape') {
+    if (focusMode) setFocusMode(false);
+    return;
+  }
+  if ((e.key === 'f' || e.key === 'F') && !e.repeat) {
+    const t = e.target;
+    if (t && t.closest && t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+    e.preventDefault();
+    setFocusMode(!focusMode);
+  }
+});
 
 // ---------- leaderboard ----------
 
@@ -780,6 +850,7 @@ socket.on('state', (next) => {
   if (state.you) document.body.dataset.color = state.you;
   else delete document.body.dataset.color; // spectators: no team colour for the page
   document.body.dataset.role = state.role;
+  document.body.dataset.phase = state.phase;
   $('codeLabel').textContent = state.code;
   render();
   react(prev, before);
@@ -859,14 +930,19 @@ function react(prev, before) {
     }
   }
 
+  let yourTurn = false;
   if (startedBattle) {
     Sound.play('start');
     FX.title('Battle begins', `${nameOf(state.firstTurn)} moves first`);
     if (me && state.turn === me) Sound.play('turn', 1.6);
   } else if (me && state.phase === 'playing' && prev.phase === 'playing' && prev.turn !== state.turn && state.turn === me) {
     Sound.play('turn', newMove && newMove.challenge ? 1.1 : 0.45);
-    toast('Your turn');
+    yourTurn = true;
   }
+  // In the battle view the side panels are out of sight, so each new challenge result gets a short toast.
+  const battle = focusMode && state.phase !== 'setup' ? newBattle(prev) : null;
+  if (battle) toast(`⚔ ${battleOutcome(battle).text} · ${battle.at}${yourTurn ? ' · Your turn' : ''}`, '', 2400);
+  else if (yourTurn) toast('Your turn');
 
   // game over
   if (prev.phase !== 'over' && state.phase === 'over') {
@@ -968,6 +1044,7 @@ function render() {
   renderRoomControls();
   renderRoom();
   renderInvite();
+  renderBattles();
   renderLog();
   renderChat();
   renderRankFocus();
@@ -1227,6 +1304,7 @@ function renderSide() {
   const ready = !watching && state.ready[state.you];
   $('setupPanel').classList.toggle('hidden', !setup || watching);
   $('lossPanel').classList.toggle('hidden', setup);
+  $('battleFeed').classList.toggle('hidden', setup);
   $('setupControls').classList.toggle('hidden', !setup || watching);
   $('playControls').classList.toggle('hidden', state.phase !== 'playing' || watching);
   $('overControls').classList.toggle('hidden', state.phase !== 'over' || watching);
@@ -1434,6 +1512,74 @@ function renderLog() {
   const log = $('log');
   log.innerHTML = '';
   for (const line of [...state.log].reverse()) log.append(el('li', logClass(line), line));
+}
+
+// ---------- who eats whom: the battle feed ----------
+// The server sends every challenge with only the ranks this viewer may see: their own pieces, or all of them
+// once the game is over (spectators see none before then). Outcomes are told from the viewer's side.
+
+function battleOutcome(b) {
+  if (b.result === 'both') return { text: 'both fell', cls: 'tie' };
+  const attackerWon = b.result === 'attacker';
+  const me = state.you;
+  if (me && b.attacker.color === me) return attackerWon ? { text: 'won', cls: 'won' } : { text: 'lost', cls: 'lost' };
+  if (me && b.defender.color === me) return attackerWon ? { text: 'fell', cls: 'lost' } : { text: 'held', cls: 'won' };
+  return attackerWon ? { text: 'attacker won', cls: 'neutral' } : { text: 'defender held', cls: 'neutral' };
+}
+
+// The latest challenge, if it arrived with this update.
+function newBattle(prev) {
+  const last = (s) => (s.battles && s.battles.length ? s.battles[s.battles.length - 1] : null);
+  const now = last(state);
+  const before = last(prev);
+  return now && (!before || before.n !== now.n) ? now : null;
+}
+
+// A small tile like the board's: the piece image when this viewer may know it, otherwise the tile back.
+function battlePiece(side) {
+  const box = el('div', 'bf-piece');
+  const unit = el('div', `unit ${side.color}`);
+  const who = state.you ? (side.color === state.you ? 'Your' : 'Enemy') : cap(side.color);
+  if (side.type) {
+    const face = el('div', 'unit-face');
+    const img = el('img', 'unit-image');
+    img.src = imgSrc(side.type);
+    img.alt = `${who} ${PIECES[side.type].label}`;
+    img.draggable = false;
+    face.append(img);
+    unit.append(face);
+    box.title = img.alt;
+  } else {
+    unit.classList.add('enemy');
+    unit.innerHTML = EMBLEM;
+    box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', state.you ? 'unknown enemy piece' : `hidden ${side.color} piece`);
+    box.title = state.you ? 'Unknown enemy piece' : `Hidden ${side.color} piece`;
+  }
+  box.append(unit);
+  return box;
+}
+
+function battleItem(b) {
+  const out = battleOutcome(b);
+  const li = el('li', `battle-item out-${out.cls}`);
+  const vs = el('span', 'bf-vs', '⚔');
+  vs.setAttribute('aria-hidden', 'true');
+  const text = el('div', 'bf-text');
+  text.append(el('span', 'sr-only', ': '), el('span', 'bf-out', out.text), el('span', 'sr-only', ' at '), el('span', 'bf-at', b.at));
+  li.append(battlePiece(b.attacker), vs, el('span', 'sr-only', ' attacked '), battlePiece(b.defender), text);
+  return li;
+}
+
+function renderBattles() {
+  const battles = state.battles || [];
+  const key = JSON.stringify([state.role, battles]);
+  if (key === battlesKey) return;
+  battlesKey = key;
+  const list = $('battleList');
+  list.innerHTML = '';
+  if (!battles.length) list.append(el('li', 'hint battle-empty', 'No challenges yet.'));
+  for (const b of [...battles].reverse()) list.append(battleItem(b));
 }
 
 function renderChat() {

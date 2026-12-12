@@ -5,6 +5,8 @@ const FX = (() => {
   const canvas = document.getElementById('fxCanvas');
   const ctx = canvas.getContext('2d');
   const overlay = document.getElementById('overlay');
+  // In browser fullscreen only the fullscreen element (the game section) is drawn, so loose effects go in there.
+  const layer = () => document.fullscreenElement || document.body;
   let particles = [];
   let running = false;
   let dpr = 1;
@@ -121,7 +123,7 @@ const FX = (() => {
     const g = entry.node;
     g.classList.add('fx-ghost');
     Object.assign(g.style, { left: `${entry.rect.left}px`, top: `${entry.rect.top}px`, width: `${entry.rect.width}px`, height: `${entry.rect.height}px` });
-    document.body.append(g);
+    layer().append(g);
     return g;
   }
 
@@ -222,7 +224,7 @@ const FX = (() => {
     t.textContent = text;
     t.style.left = `${x}px`;
     t.style.top = `${y}px`;
-    document.body.append(t);
+    layer().append(t);
     setTimeout(() => t.remove(), 1600);
   }
 

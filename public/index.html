@@ -134,6 +134,9 @@
           <div id="scoreLabel" class="score"></div>
           <div id="playerRed" class="player red"></div>
         </div>
+        <div class="hud-tools">
+          <button id="fullscreenBtn" class="btn ghost small" type="button" aria-pressed="false" aria-keyshortcuts="F" title="Fullscreen battle view (F)">Fullscreen</button>
+        </div>
       </div>
 
       <div id="banner" class="banner" role="status"></div>
@@ -168,6 +171,10 @@
               <div id="redLossPips" class="pips team-red"></div>
             </div>
           </div>
+          <section id="battleFeed" class="panel battle-feed hidden" aria-labelledby="battleFeedTitle">
+            <h3 id="battleFeedTitle" class="panel-title">Who eats whom</h3>
+            <ol id="battleList" class="battle-list"></ol>
+          </section>
           <details id="rankPanel" class="panel rank-panel" open>
             <summary class="panel-title">Who beats whom</summary>
             <p id="rankFocus" class="rank-focus">Hover a rank, or select a piece, to see what it beats.</p>
@@ -212,11 +219,11 @@
             <h3 id="roomTitle" class="panel-title">In this room</h3>
             <ul id="memberList" class="member-list"></ul>
           </section>
-          <div class="panel">
+          <div class="panel log-panel">
             <h3 class="panel-title">Battle log</h3>
             <ol id="log" class="log"></ol>
           </div>
-          <div class="panel">
+          <div class="panel chat-panel">
             <h3 class="panel-title">Comms</h3>
             <div id="chat" class="chat"></div>
             <form id="chatForm" class="chat-form">
