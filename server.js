@@ -76,7 +76,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
 
   app.set('trust proxy', 1); // Render's HTTPS proxy: req.secure and req.ip come from X-Forwarded-*
   app.set('query parser', 'simple'); // avoid the qs parser; the app reads no query strings server-side
-  app.use('/api/auth', accountRoutes(store, limits));
+  app.use('/api/auth', accountRoutes(store, limits, { onRename: (user) => renameLive(user) }));
   app.use(express.static(path.join(__dirname, 'public')));
   app.get('/healthz', (req, res) => res.send('ok'));
 
@@ -409,7 +409,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       score: room.score,
       battles: room.battles.map((b) => ({ n: b.n, at: b.at, attacker: shown(b.attacker), defender: shown(b.defender), result: b.result })),
       log: room.log.map((entry) => entry[role]).filter(Boolean).slice(-40),
-      chat: room.chat
+      chat: room.chat.map(({ userId: _id, ...line }) => line) // who wrote each line stays on the server
     };
     if (watching) {
       const count = (c, f) => g.units.filter((u) => u.color === c && f(u)).length;
@@ -428,6 +428,29 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
     room.lastActive = Date.now();
     for (const m of room.members.values()) {
       if (m.socketId) io.to(m.socketId).emit('state', viewFor(room, roleOf(room, m.userId), Date.now(), m.userId));
+    }
+  }
+
+  // A user changed their name (POST /api/auth/rename): their sockets act under the new one from now on, and
+  // every room they are in shows it at once: member and seat (one record), their past chat lines, an open
+  // invitation to them. Room members are told who became whom, then get the new state. Game log lines already
+  // written keep the name they were written with.
+  function renameLive(user) {
+    for (const s of io.sockets.sockets.values()) {
+      if (s.data.user && s.data.user.id === user.id) s.data.user = user;
+    }
+    for (const room of rooms.values()) {
+      const m = room.members.get(user.id);
+      if (!m) continue;
+      const from = m.username;
+      m.username = user.username;
+      m.guest = user.guest;
+      for (const line of room.chat) if (line.userId === user.id) line.name = user.username;
+      if (room.invite && room.invite.toUserId === user.id) room.invite.toName = user.username;
+      for (const other of room.members.values()) {
+        if (other.socketId) io.to(other.socketId).emit('renamed', { from, to: user.username });
+      }
+      broadcast(room);
     }
   }
 
@@ -788,7 +811,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       if (!t) return;
       const member = room.members.get(socket.data.user.id);
       syncColor();
-      room.chat.push({ color, role: color || 'spectator', name: member.username, text: t, at: Date.now() });
+      room.chat.push({ userId: member.userId, color, role: color || 'spectator', name: member.username, text: t, at: Date.now() });
       if (room.chat.length > CHAT_LIMIT) room.chat.shift();
       broadcast(room);
     }));

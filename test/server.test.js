@@ -15,7 +15,7 @@ test.after(async () => { await h.close(); });
 test('register, me, logout', async () => {
   const reg = await h.post('/api/auth/register', { username: 'Alex', password: 'password1' });
   assert.equal(reg.status, 200);
-  assert.deepEqual(reg.json, { user: { username: 'Alex', guest: false, skin: 'command' } });
+  assert.deepEqual(reg.json, { user: { username: 'Alex', guest: false, skin: 'command', canRename: true } });
   assert.ok(reg.cookie, 'gsid cookie set');
   assert.match(reg.setCookie, /HttpOnly/);
   assert.match(reg.setCookie, /SameSite=Lax/);
@@ -23,7 +23,7 @@ test('register, me, logout', async () => {
 
   const me = await h.get('/api/auth/me', reg.cookie);
   assert.equal(me.status, 200);
-  assert.deepEqual(me.json, { user: { username: 'Alex', guest: false, skin: 'command' } });
+  assert.deepEqual(me.json, { user: { username: 'Alex', guest: false, skin: 'command', canRename: true } });
 
   const out = await h.post('/api/auth/logout', {}, reg.cookie);
   assert.equal(out.status, 200);
@@ -52,7 +52,7 @@ test('login', async () => {
 
   const ok = await h.post('/api/auth/login', { username: 'ALEX', password: 'password1' });
   assert.equal(ok.status, 200);
-  assert.deepEqual(ok.json, { user: { username: 'Alex', guest: false, skin: 'command' } });
+  assert.deepEqual(ok.json, { user: { username: 'Alex', guest: false, skin: 'command', canRename: true } });
   assert.ok(ok.cookie);
   alexCookie = ok.cookie;
 });
@@ -70,7 +70,7 @@ test('skin preference is saved on the account', async () => {
   assert.equal(reg.json.user.skin, 'command');
   const ok = await h.post('/api/auth/skin', { skin: 'keep' }, reg.cookie);
   assert.equal(ok.status, 200);
-  assert.deepEqual(ok.json, { user: { username: 'Skinny', guest: false, skin: 'keep' } });
+  assert.deepEqual(ok.json, { user: { username: 'Skinny', guest: false, skin: 'keep', canRename: true } });
   assert.equal((await h.get('/api/auth/me', reg.cookie)).json.user.skin, 'keep');
   const bad = await h.post('/api/auth/skin', { skin: 'neon' }, reg.cookie);
   assert.equal(bad.status, 400);
@@ -84,7 +84,7 @@ test('skin preference is saved on the account', async () => {
 test('guest and upgrade', async () => {
   const g = await h.post('/api/auth/guest', { username: 'Sam' });
   assert.equal(g.status, 200);
-  assert.deepEqual(g.json, { user: { username: 'Sam', guest: true, skin: 'command' } });
+  assert.deepEqual(g.json, { user: { username: 'Sam', guest: true, skin: 'command', canRename: true } });
 
   const guestLogin = await h.post('/api/auth/login', { username: 'Sam', password: 'password1' });
   assert.equal(guestLogin.status, 401);
@@ -94,7 +94,7 @@ test('guest and upgrade', async () => {
   assert.equal(short.status, 400);
   const up = await h.post('/api/auth/upgrade', { password: 'password2' }, g.cookie);
   assert.equal(up.status, 200);
-  assert.deepEqual(up.json, { user: { username: 'Sam', guest: false, skin: 'command' } });
+  assert.deepEqual(up.json, { user: { username: 'Sam', guest: false, skin: 'command', canRename: true } });
   const again = await h.post('/api/auth/upgrade', { password: 'password3' }, g.cookie);
   assert.equal(again.status, 400);
 
@@ -121,14 +121,18 @@ test('rate limit', async () => {
 test('sign-up limit', async () => {
   const r = await startServer();
   try {
+    let first = null;
     for (let i = 0; i < 10; i++) {
       const res = await r.post('/api/auth/guest', { username: `Guest${i}` });
       assert.equal(res.status, 200);
+      first ||= res.cookie;
     }
     const blocked = await r.post('/api/auth/guest', { username: 'Guest10' });
     assert.equal(blocked.status, 429);
     const reg = await r.post('/api/auth/register', { username: 'Late', password: 'password1' });
     assert.equal(reg.status, 429);
+    const rename = await r.post('/api/auth/rename', { username: 'Renamed' }, first);
+    assert.equal(rename.status, 429, 'a rename counts against the sign-up limit');
   } finally {
     await r.close();
   }
@@ -332,6 +336,103 @@ test('finished game reaches the leaderboard', async () => {
   assert.equal(alex.guest, false);
   assert.equal(kim.points, 0);
   assert.equal(kim.guest, true);
+});
+
+test('change your username once', async () => {
+  const anon = await h.post('/api/auth/rename', { username: 'Nobody' });
+  assert.equal(anon.status, 401);
+  assert.deepEqual(anon.json, { error: 'Sign in first.' });
+
+  const reg = await h.post('/api/auth/register', { username: 'Before', password: 'password1' });
+  assert.equal(reg.json.user.canRename, true);
+  const short = await h.post('/api/auth/rename', { username: 'xy' }, reg.cookie);
+  assert.equal(short.status, 400);
+  assert.deepEqual(short.json, { error: 'Username must be 3 to 20 characters.' });
+  const odd = await h.post('/api/auth/rename', { username: 'no spaces' }, reg.cookie);
+  assert.equal(odd.status, 400);
+  assert.deepEqual(odd.json, { error: 'Username can only use letters, numbers, - and _.' });
+  const taken = await h.post('/api/auth/rename', { username: 'ALEX' }, reg.cookie);
+  assert.equal(taken.status, 409);
+  assert.deepEqual(taken.json, { error: 'That username is taken.' });
+
+  // A record made under the old name follows the account.
+  const foil = await guest('Foil');
+  const ids = { before: (await h.store.getUserByName('Before')).id, foil: (await h.store.getUserByName('Foil')).id };
+  assert.equal(await h.store.record({ blue: ids.before, red: ids.foil, winner: 'blue' }), true);
+
+  const ok = await h.post('/api/auth/rename', { username: ' After ' }, reg.cookie);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.json, { user: { username: 'After', guest: false, skin: 'command', canRename: false } });
+  assert.deepEqual((await h.get('/api/auth/me', reg.cookie)).json, ok.json, 'the session carries on under the new name');
+  const again = await h.post('/api/auth/rename', { username: 'Later' }, reg.cookie);
+  assert.equal(again.status, 403);
+  assert.deepEqual(again.json, { error: "You've already changed your username once." });
+
+  assert.equal((await h.post('/api/auth/login', { username: 'Before', password: 'password1' })).status, 401);
+  const login = await h.post('/api/auth/login', { username: 'after', password: 'password1' });
+  assert.equal(login.status, 200);
+  assert.equal(login.json.user.username, 'After');
+  assert.equal(login.json.user.canRename, false);
+  assert.equal((await h.post('/api/auth/guest', { username: 'before' })).status, 200, 'the old name is free');
+
+  const lb = (await h.get('/api/leaderboard')).json.players;
+  assert.equal(lb.find((p) => p.username === 'After').points, 3);
+  assert.ok(!lb.some((p) => p.username === 'Before'));
+
+  // A guest can change theirs too; a case-only change counts.
+  const g = await h.post('/api/auth/guest', { username: 'casey' });
+  const cased = await h.post('/api/auth/rename', { username: 'Casey' }, g.cookie);
+  assert.deepEqual(cased.json, { user: { username: 'Casey', guest: true, skin: 'command', canRename: false } });
+  assert.equal((await h.post('/api/auth/rename', { username: 'CASEY' }, g.cookie)).status, 403);
+  assert.equal((await h.post('/api/auth/rename', undefined, foil)).status, 415);
+});
+
+test('a rename shows at once in the rooms you are in', async () => {
+  const ren = await guest('Ren');
+  const { a, b, code } = await startGame(ren);
+  const said = stateWhere(a, (st) => st.chat.some((c) => c.text === 'hello'));
+  b.emit('chat', { text: 'hello' });
+  assert.equal((await said).chat.find((c) => c.text === 'hello').name, 'Ren');
+
+  const notice = next(a, 'renamed');
+  const seen = stateWhere(a, (st) => st.seats.red && st.seats.red.name === 'Renata');
+  const res = await h.post('/api/auth/rename', { username: 'Renata' }, ren);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await notice, { from: 'Ren', to: 'Renata' });
+  const st = await seen;
+  assert.ok(st.members.some((m) => m.name === 'Renata' && m.role === 'red'));
+  assert.ok(!st.members.some((m) => m.name === 'Ren'));
+  const hello = st.chat.find((c) => c.text === 'hello');
+  assert.equal(hello.name, 'Renata', 'chat history shows the new name');
+  assert.equal(hello.userId, undefined, 'no user ids sent');
+
+  // The socket now acts under the new name: a new message and a rejoin both carry it.
+  const later = stateWhere(a, (x) => x.chat.some((c) => c.text === 'again'));
+  b.emit('chat', { text: 'again' });
+  assert.equal((await later).chat.find((c) => c.text === 'again').name, 'Renata');
+  const rejoined = stateWhere(a, (x) => x.seats.red && x.seats.red.online, 2000);
+  b.emit('join', { code });
+  await next(b, 'joined');
+  assert.equal((await rejoined).seats.red.name, 'Renata');
+  await quiet();
+  assert.equal(h.srv.rooms.get(code).seats.red.username, 'Renata');
+});
+
+test('a rename updates an open invitation', async () => {
+  const kipCookie = await guest('Kipper');
+  const a = await h.connect(alexCookie);
+  a.emit('create', { timeControl: 'none' });
+  const { code } = await next(a, 'joined');
+  const k = await h.connect(kipCookie);
+  k.emit('join', { code, watch: true });
+  assert.equal((await next(k, 'joined')).role, 'spectator');
+  await quiet();
+  const invited = stateWhere(a, (st) => st.invite && st.invite.to === 'Kipper');
+  a.emit('invite', { username: 'Kipper' });
+  await invited;
+  const renamed = stateWhere(a, (st) => st.invite && st.invite.to === 'Kipling');
+  assert.equal((await h.post('/api/auth/rename', { username: 'Kipling' }, kipCookie)).status, 200);
+  await renamed;
 });
 
 test('sliding renewal', async () => {

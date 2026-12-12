@@ -30,6 +30,7 @@
       <div class="header-actions">
         <div id="accountBox" class="account-box hidden">
           <span id="userBadge" class="user-badge"><span class="sr-only">Signed in as </span><span id="userName" class="user-name"></span><span id="userGuest" class="tag guest-tag hidden">guest</span></span>
+          <button id="renameBtn" class="btn ghost small hidden" type="button">Change username</button>
           <button id="addPwBtn" class="btn ghost small hidden" type="button">Add password</button>
           <button id="signOutBtn" class="btn ghost small" type="button">Sign out</button>
         </div>
@@ -264,7 +265,7 @@
       <li><strong>Draws.</strong> 50 moves each without a challenge is a draw. You can't repeat the same position a third time. You can offer a draw or resign at any time.</li>
       <li><strong>Clocks.</strong> Whoever creates a room picks its time control; in a quick match, you pick the one you queue for. Each player has a clock that runs only on their turn and gains a few seconds after every move; if yours reaches zero, you lose. Setup also has a time limit once both players are in: when it runs out, your default layout is placed first (only on free squares, for pieces not yet placed), then any pieces still left are placed at random, and you are made ready.</li>
       <li><strong>Leaderboard.</strong> Every finished game counts toward the all-time leaderboard under your username: win 3 points, draw 1, loss 0. Games that end during setup don't count.</li>
-      <li><strong>Accounts.</strong> Create an account with a username and a password, or play as a guest with just a name. Your seat belongs to you, so after a refresh or on another device you get it back. A guest name is released after 30 days without a game; use Add password to turn a guest into a full account and keep the name, record and layouts.</li>
+      <li><strong>Accounts.</strong> Create an account with a username and a password, or play as a guest with just a name. You can change your username once (Change username in the header); your record and layouts stay with you. Your seat belongs to you, so after a refresh or on another device you get it back. A guest name is released after 30 days without a game; use Add password to turn a guest into a full account and keep the name, record and layouts.</li>
       <li><strong>Quick match.</strong> Pick a time control and Find a match: you are paired with the next player waiting for the same time control. A quick match has no spectators. When it ends you can Rematch, Find new match or go back to the Lobby. Leaving the table or going to the Lobby takes you out of the room.</li>
       <li><strong>Private rooms.</strong> The first person to join a room takes the open seat, unless they tick Just watch. Everyone else watches. Until both seats have been filled, a spectator can also Take a seat. After that, a free seat is filled only by invitation (it expires after 60 seconds, one at a time), or by Take a seat when nobody is seated. You can Leave table during setup or after the game ends, and the score starts again for each pair. Leave room takes you back to the lobby: spectators can leave at any time, players when Leave table is allowed. A room holds up to 30 people.</li>
       <li><strong>Spectators.</strong> During setup they see no pieces, only how many each side has placed. During play they see both armies as blank backs, and no ranks until the game ends. Their chat lines are tagged spectator.</li>
@@ -304,6 +305,22 @@
       <div class="button-row">
         <button id="upgradeCancel" class="btn ghost" type="button">Cancel</button>
         <button id="upgradeSubmit" class="btn primary" type="submit">Add password</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- CHANGE USERNAME (once) -->
+  <dialog id="renameDialog" class="rules account-dialog" aria-labelledby="renameTitle">
+    <form id="renameForm" class="auth-form" novalidate>
+      <h2 id="renameTitle">Change username</h2>
+      <p class="hint">Now: <strong id="renameCurrent"></strong>. Your record and layouts stay with you.</p>
+      <label class="field-label" for="renameInput">New username</label>
+      <input id="renameInput" type="text" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="renameRule" />
+      <p id="renameRule" class="hint">You can do this once. 3 to 20 letters, numbers, - or _.</p>
+      <p id="renameError" class="form-error" role="alert"></p>
+      <div class="button-row">
+        <button id="renameCancel" class="btn ghost" type="button">Cancel</button>
+        <button id="renameSubmit" class="btn primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>

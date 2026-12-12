@@ -6,6 +6,7 @@ const express = require('express');
 const A = require('./auth');
 
 const WRONG = 'Wrong username or password.';
+const USED = "You've already changed your username once.";
 
 // Unknown users (and guests, who have no password) still cost one scrypt run, so the response time
 // doesn't tell anyone which usernames exist. Made once, on first use.
@@ -14,7 +15,7 @@ const getDummyHash = () => (dummyHash ||= A.hashPassword(A.newToken()));
 
 const SKINS = ['command', 'field', 'keep'];
 
-const publicUser = (u) => ({ username: u.username, guest: u.guest, skin: u.skin || 'command' });
+const publicUser = (u) => ({ username: u.username, guest: u.guest, skin: u.skin || 'command', canRename: !u.renamedAt });
 
 // Reads the session cookie. Returns { user, tokenHash, token, session } or null (no cookie, unknown or
 // expired session, or a user who no longer exists).
@@ -42,7 +43,8 @@ function tooMany(res, ms) {
   return res.status(429).json({ error: `Too many attempts, try again in ${minutes} minute${minutes === 1 ? '' : 's'}.` });
 }
 
-function accountRoutes(store, { loginLimiter, signupLimiter }) {
+// onRename(user) is called after a user changes their name, so the game server can update the rooms they are in.
+function accountRoutes(store, { loginLimiter, signupLimiter }, { onRename = () => {} } = {}) {
   const router = express.Router();
 
   // JSON only: with SameSite=Lax this keeps cross-site forms from posting here with the cookie.
@@ -131,6 +133,33 @@ function accountRoutes(store, { loginLimiter, signupLimiter }) {
     if (typeof skin !== 'string' || !SKINS.includes(skin)) return res.status(400).json({ error: 'Unknown skin.' });
     await store.setSkin(found.user.id, skin);
     res.json({ user: publicUser({ ...found.user, skin }) });
+  }));
+
+  // The one change of username. Same rules as a new name; counts against the sign-up limit (taken back if the
+  // name is taken, as for a new user). The log line names the user id only.
+  router.post('/rename', wrap(async (req, res) => {
+    const wait = signupLimiter.retryAfter(req.ip);
+    if (wait) return tooMany(res, wait);
+    const found = await userFromCookie(store, req.headers.cookie);
+    if (!found) return res.status(401).json({ error: 'Sign in first.' });
+    if (found.user.renamedAt) return res.status(403).json({ error: USED });
+    const name = A.cleanUsername(body(req).username);
+    if (name.error) return res.status(400).json({ error: name.error });
+    signupLimiter.hit(req.ip);
+    const result = await store.renameUser(found.user.id, name.username);
+    if (!result) return res.status(401).json({ error: 'Sign in first.' });
+    if (result.used) return res.status(403).json({ error: USED });
+    if (result.taken) {
+      signupLimiter.undo(req.ip);
+      return res.status(409).json({ error: 'That username is taken.' });
+    }
+    console.log(`User ${result.user.id} changed their username.`);
+    try {
+      onRename(result.user);
+    } catch (e) {
+      console.error('Could not update rooms after a rename:', e.message);
+    }
+    res.json({ user: publicUser(result.user) });
   }));
 
   router.post('/logout', wrap(async (req, res) => {

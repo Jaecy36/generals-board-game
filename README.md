@@ -27,6 +27,7 @@ The visual and audio design is described in [docs/DESIGN.md](docs/DESIGN.md).
 
 - **Usernames** are 3 to 20 characters: ASCII letters, numbers, `_` and `-`, unique ignoring case. **Passwords** need at
   least 8 characters. Passwords are hashed with scrypt; you stay signed in for 30 days through an HttpOnly cookie.
+  You can change your username once (Change username in the header); your record and layouts stay with you.
 - **Guests** pick a name only. A guest name is released after 30 days without a game (never while the guest is seated in
   a room). **Add password** in the header turns a guest into a full account and keeps the name, record and layouts.
   Signing out as a guest asks for confirmation, because the guest can't sign back in.
@@ -162,7 +163,7 @@ wiped then, which is why accounts, layouts and the leaderboard need `DATABASE_UR
 | `server.js` | Express and Socket.io: rooms, seats, rejoining, time controls and timers, and building each player's view (with enemy ranks hidden). Also serves `/api/leaderboard` and `/api/rules` (the "who beats whom" chart, computed from `game.js`). |
 | `store.js` | Storage for accounts, sessions, layouts and the leaderboard: a JSON file locally, or Postgres when `DATABASE_URL` is set. |
 | `auth.js` | Password hashing (scrypt), sign-in sessions and rate limits. |
-| `accounts.js` | The sign-in routes under `/api/auth`: create account, sign in, guest, add password, sign out, who am I. (Saved layouts go over the socket in `server.js`.) |
+| `accounts.js` | The sign-in routes under `/api/auth`: create account, sign in, guest, add password, change username, sign out, who am I. (Saved layouts go over the socket in `server.js`.) |
 | `scripts/reset-password.js` | `npm run reset-password -- <username>`: sets a new random password. |
 | `public/` | The browser client: lobby, board, setup tray, log and chat. `account.js` does the sign-in card and header account controls; the layouts panel is in `client.js`. `fx.js` does the animations and particles; `sound.js` synthesises the sound effects. |
 | `test/game.test.js` | Unit tests for the rules and clocks (`npm test`). |

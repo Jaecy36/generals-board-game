@@ -139,7 +139,10 @@ function onAccountChange(user) {
   loadLeaderboard();
 }
 
-const accountReady = Account.init(onAccountChange, { notify: (text, kind) => toast(text, kind) })
+const accountReady = Account.init(onAccountChange, {
+  notify: (text, kind) => toast(text, kind),
+  onRename: () => loadLeaderboard() // the "you" row follows the new name
+})
   .catch(() => null)
   .then(() => {
     syncLobbyLock();
@@ -321,6 +324,15 @@ socket.on('left', () => {
 socket.on('notice', (text) => {
   Sound.play('alert');
   toast(String(text), '', 3500);
+});
+
+// Someone in the room changed their username (the new state follows). Others are told; you already were.
+let renamedSince = []; // { from, to } since the last state, so a renamed seat isn't taken for a new player
+socket.on('renamed', (r) => {
+  if (!r || typeof r.from !== 'string' || typeof r.to !== 'string') return;
+  renamedSince.push({ from: r.from, to: r.to });
+  const me = myName();
+  if (me !== r.from.toLowerCase() && me !== r.to.toLowerCase()) toast(`${r.from} is now ${r.to}.`, '', 3000);
 });
 
 socket.on('problem', (message) => {
@@ -878,11 +890,18 @@ socket.on('state', (next) => {
   document.body.dataset.role = state.role;
   document.body.dataset.phase = state.phase;
   $('codeLabel').textContent = state.code;
+  const renames = renamedSince;
+  renamedSince = [];
   render();
-  react(prev, before);
+  react(prev, before, renames);
 });
 
-const seatsKey = (s) => G2.map((c) => (s.seats[c] ? s.seats[c].name : '')).join('|');
+// The names in the seats; `renames` reads an old state's names as they are now.
+const seatsKey = (s, renames = []) => G2.map((c) => {
+  const name = s.seats[c] ? s.seats[c].name : '';
+  const r = renames.find((x) => x.from === name);
+  return r ? r.to : name;
+}).join('|');
 
 // Someone sat down or got up: the board was reset, so no move FX (and no stale game-over title), just say who.
 function announceSeats(prev) {
@@ -911,10 +930,10 @@ function announceRole() {
   }
 }
 
-function react(prev, before) {
+function react(prev, before, renames = []) {
   if (!prev) return;
   if (prev.role !== state.role) return announceRole();
-  if (seatsKey(prev) !== seatsKey(state)) return announceSeats(prev);
+  if (seatsKey(prev, renames) !== seatsKey(state)) return announceSeats(prev);
   const me = state.you; // null for spectators: no "your turn", no won/lost, no Victory/Defeat
   const newMove = state.lastMove && !sameMove(state.lastMove, prev.lastMove) && state.phase !== 'setup' ? state.lastMove : null;
   const startedBattle = prev.phase === 'setup' && state.phase === 'playing';

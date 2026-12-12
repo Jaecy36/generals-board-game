@@ -171,6 +171,36 @@ async function exercise(store) {
   assert.ok(!(await store.top(10)).some((r) => r.username === 'Played'));
   assert.ok(await store.getUser(g2.id));
 
+  // change your username once
+  const ren = await store.createUser({ username: 'Renny', passwordHash: 'hr' });
+  assert.equal(ren.renamedAt, null);
+  const other = await store.createUser({ username: 'Other', passwordHash: null });
+  assert.equal(await store.record({ blue: ren.id, red: other.id, winner: 'blue' }), true);
+  assert.deepEqual(await store.renameUser(ren.id, 'other'), { taken: true });
+  assert.equal((await store.getUser(ren.id)).renamedAt, null, 'a taken name does not use up the change');
+  const renamed = await store.renameUser(ren.id, 'Renamed');
+  assert.equal(renamed.user.id, ren.id);
+  assert.equal(renamed.user.username, 'Renamed');
+  assert.equal(renamed.user.guest, false);
+  assert.ok(renamed.user.renamedAt instanceof Date);
+  assert.ok((await store.getUser(ren.id)).renamedAt instanceof Date);
+  assert.equal((await store.getUserByName('RENAMED')).id, ren.id);
+  assert.equal((await store.getUserByName('renamed')).passwordHash, 'hr', 'the password stays');
+  assert.equal(await store.getUserByName('Renny'), null);
+  assert.deepEqual(await store.renameUser(ren.id, 'Third'), { used: true });
+  assert.deepEqual(await store.renameUser(ren.id, 'renamed'), { used: true });
+  assert.equal((await store.getUser(ren.id)).username, 'Renamed');
+  const lb = (await store.top(50)).find((r) => r.username === 'Renamed');
+  assert.equal(lb && lb.points, 3, 'the record follows the id');
+  assert.ok(!(await store.top(50)).some((r) => r.username === 'Renny'));
+  assert.ok(await store.createUser({ username: 'renny', passwordHash: null }), 'the old name is free at once');
+  // changing only the letter case of your own name is the one change
+  const cased = await store.renameUser(other.id, 'OTHER');
+  assert.equal(cased.user.username, 'OTHER');
+  assert.equal(cased.user.guest, true);
+  assert.deepEqual(await store.renameUser(other.id, 'Other'), { used: true });
+  assert.equal(await store.renameUser('ffffffffffff', 'Ghost'), null);
+
   // deleteUser cascades
   await store.createSession('alexs', alex.id, new Date(now.getTime() + HOUR));
   await store.deleteUser(alex.id);
@@ -200,11 +230,15 @@ test('file store persists and locks', async () => {
     await s1.init();
     assert.equal(isFileLocked(dir), true);
     const u = await s1.createUser({ username: 'Persist', passwordHash: 'h' });
+    await s1.renameUser(u.id, 'Persisted');
     await s1.close();
     assert.equal(isFileLocked(dir), false);
     const s2 = fileStore(dir);
     await s2.init();
-    assert.equal((await s2.getUserByName('persist')).id, u.id);
+    const back = await s2.getUserByName('persisted');
+    assert.equal(back.id, u.id);
+    assert.ok(back.renamedAt instanceof Date);
+    assert.deepEqual(await s2.renameUser(u.id, 'Again'), { used: true });
     await s2.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -261,4 +295,23 @@ test('postgres store (in-memory Postgres)', async () => {
   const store = pgStore(new Pool());
   assert.equal(store.kind, 'postgres');
   await exercise(store);
+});
+
+test('postgres schema upgrades a live users table, and init can run twice', async () => {
+  const { newDb } = require('pg-mem');
+  // pg-mem cannot skip a CREATE TABLE IF NOT EXISTS for a table that exists unless its AST check is off.
+  const { Pool } = newDb({ noAstCoverageCheck: true }).adapters.createPg();
+  const pool = new Pool();
+  // The users table as the live database had it before skins and renames.
+  await pool.query(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
+    password_hash TEXT, guest BOOLEAN NOT NULL, created_at TIMESTAMPTZ NOT NULL, last_played TIMESTAMPTZ)`);
+  await pool.query("INSERT INTO users (id, username, name_key, password_hash, guest, created_at) VALUES ('aaaaaaaaaaaa', 'Old', 'old', 'h', false, now())");
+  const store = pgStore(pool);
+  await store.init();
+  await store.init();
+  const old = await store.getUser('aaaaaaaaaaaa');
+  assert.equal(old.renamedAt, null);
+  assert.equal((await store.renameUser(old.id, 'Older')).user.username, 'Older');
+  assert.deepEqual(await store.renameUser(old.id, 'Oldest'), { used: true });
+  await store.close();
 });
