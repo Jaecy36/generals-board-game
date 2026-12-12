@@ -8,7 +8,8 @@ player can't see. Move, challenge, bluff, and capture the enemy Flag.
 1. Sign in first: create an account (username and password) or play as a guest (just a name).
 2. One player picks a time control and clicks **Create game**.
 3. Click **Copy invite link** and send it to your friend. They open it, sign in the same way and click **Join**.
-4. Both set up their armies (or click **Random setup**, or **Load** a saved layout) and click **Ready**.
+4. Both set up their armies (or click **Random setup**, or **Load** a saved layout) and click **Ready**. After you place a piece the next rank is held for you; click a placed
+piece to move it instead and the hold comes back after the move.
 
 Your username is your name on the all-time **leaderboard** (header button, and the Hall of fame in the lobby). The **Who beats whom** chart beside the board shows what every rank beats; hover a rank or
 select one of your pieces to highlight what it beats (green) and what beats it (red).
@@ -83,6 +84,30 @@ random, and is made ready. A rematch keeps the same time control.
 **Leaderboard:** every finished game counts for both users: win 3 points, draw 1, loss 0. Guests appear too, tagged as guests.
 Ranking is by points, then wins, then fewest losses. It also shows win rate and the current and best win streak.
 Games that end during setup don't count, and neither does a game where both seats are the same user.
+
+## Quick match, private rooms and spectators
+
+- **Quick match:** pick a time control in the lobby and click **Find a match**. You are paired with the next player
+  waiting for the same time control, never with yourself. **Cancel** leaves the queue. A quick match has no spectators
+  and no invitations; afterwards you can **Rematch**, **Find new match** or go back to the **Lobby**.
+- **Private room:** the creator sits in blue. The first person to join takes the open seat, unless they tick **Just
+  watch**; everyone else watches. After both seats have been filled, a free seat is filled only by an invitation from a
+  seated player (it expires after 60 seconds, one at a time), or by **Take a seat** when nobody is seated. A room
+  holds up to 30 people.
+- **Leave table** works during setup or after the game ends (otherwise: "Finish or resign the game before leaving the
+  table."). The leaver becomes a spectator, the other player stays seated with their default layout placed again, and
+  the score starts again for each pair of players.
+- **Spectators** see both armies as blank backs and get no ranks until the game ends. Their chat lines are tagged
+  "spectator". The server enforces this: it never sends them a rank.
+
+## Fullscreen, auto-hold and skins
+
+- **Fullscreen:** press **F** or click **Fullscreen** for a big board with a **Who eats whom** feed of battle results.
+  It shows only your own ranks (the enemy's stay "?"). **Esc** leaves.
+- **Setup auto-hold:** after you place a piece, the next rank is held for you. Clicking a placed piece pauses the hold
+  so you can move or swap it; it resumes after the move.
+- **Skins:** Command (default), Field Manual and Keep, from the **Skin** menu. Only you see your skin, and it is saved
+  on your account (guests too).
 
 ## Run it locally
 
