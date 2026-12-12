@@ -51,6 +51,27 @@ test('two players are matched', async () => {
   assert.equal(room.tc, 'none');
 });
 
+test('neither matched player is ever sent a half-empty table', async () => {
+  const a = await connectAs('Qhalf1');
+  const b = await connectAs('Qhalf2');
+  a.emit('queue:join', { timeControl: 'none' });
+  await queueWhere(a, (q) => q.waiting === true);
+  const seen = { a: [], b: [] };
+  a.on('state', (st) => seen.a.push(st));
+  b.on('state', (st) => seen.b.push(st));
+  b.emit('queue:join', { timeControl: 'none' });
+  await quiet(300);
+  for (const who of ['a', 'b']) {
+    const quick = seen[who].filter((st) => st.kind === 'quick');
+    assert.ok(quick.length > 0, `${who} got a state`);
+    for (const st of quick) {
+      assert.ok(st.seats.blue && st.seats.red, `${who} saw a free seat`);
+      assert.ok(st.seats.blue.online && st.seats.red.online, `${who} saw an offline opponent`);
+      assert.equal(st.openSeat, false);
+    }
+  }
+});
+
 test('different time controls wait', async () => {
   const a = await connectAs('Qa2');
   const b = await connectAs('Qb2');

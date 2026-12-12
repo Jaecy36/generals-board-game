@@ -402,3 +402,66 @@ test("the remaining player's default layout is placed when the second seat is fi
   const st = await stateWhere(a, (x) => x.seats.red && x.units.filter((u) => u.pos).length === 21);
   assert.equal(st.you, 'blue');
 });
+
+// ---- Task 5 fix round: the open seat and fresh setups ----
+
+test('every view says whether the open seat is still free', async () => {
+  const a = await h.connect(await guest('Open1'));
+  const first = next(a, 'state');
+  a.emit('create', { timeControl: 'none' });
+  const { code } = await next(a, 'joined');
+  assert.equal((await first).openSeat, true);
+  const z = await enter(await guest('Open2'), code, { watch: true });
+  assert.equal(z.state.role, 'spectator');
+  assert.equal(z.state.openSeat, true);
+  const zFull = stateWhere(z.s, (x) => x.seats.red);
+  const k = await enter(await guest('Open3'), code);
+  assert.equal(k.state.openSeat, false);
+  assert.equal((await zFull).openSeat, false);
+});
+
+test('an accepted invitation uses up the open seat', async () => {
+  const a = await h.connect(await guest('Inv1'));
+  a.emit('create', { timeControl: 'none' });
+  const { code } = await next(a, 'joined');
+  const z = await enter(await guest('Inv2'), code, { watch: true });
+  const room = h.srv.rooms.get(code);
+  assert.equal(room.openSeat, true);
+  a.emit('invite', { username: 'Inv2' });
+  await stateWhere(z.s, (x) => x.invite);
+  const seated = stateWhere(z.s, (x) => x.role === 'red');
+  z.s.emit('inviteAnswer', { accept: true });
+  assert.equal((await seated).openSeat, false);
+  assert.equal(room.openSeat, false);
+  const backToWatching = stateWhere(z.s, (x) => x.role === 'spectator');
+  z.s.emit('leaveTable');
+  await backToWatching;
+  const late = await enter(await guest('Inv3'), code); // not watching: still only a spectator
+  assert.equal(late.joined.role, 'spectator');
+  assert.equal(late.state.openSeat, false);
+  assert.equal(room.seats.red, null);
+  late.s.emit('sit');
+  assert.equal(await next(late.s, 'problem'), 'Seats are filled by invitation.');
+});
+
+test("the remaining player's default layout is placed when the other player leaves the table", async () => {
+  const a = await h.connect(await guest('Stay1'));
+  const placed = stateWhere(a, (x) => x.units.filter((u) => u.pos).length === 21);
+  a.emit('create', { timeControl: 'none' });
+  const { code } = await next(a, 'joined');
+  a.emit('randomize');
+  await placed;
+  a.emit('layouts:save', { name: 'Stay' });
+  const [layout] = await next(a, 'layouts');
+  a.emit('layouts:default', { id: layout.id });
+  await next(a, 'layouts');
+  const k = await enter(await guest('Stay2'), code);
+  const wiped = stateWhere(a, (x) => !x.seats.red && x.units.filter((u) => u.pos).length === 0);
+  const restored = stateWhere(a, (x) => !x.seats.red && x.units.filter((u) => u.pos).length === 21, 3000);
+  k.s.emit('leaveTable');
+  await wiped; // the fresh game first...
+  const st = await restored; // ...then the default layout goes down
+  const cells = Object.fromEntries(layout.cells.map((c) => [`${c.row},${c.col}`, c.type])); // blue: rows as on the board
+  for (const u of st.units.filter((x) => x.pos)) assert.equal(u.type, cells[`${u.pos}`]);
+  assert.equal(st.ready.blue, false);
+});

@@ -329,6 +329,12 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
     if (inv && (inv.toUserId === m.userId || room.seats[inv.fromColor] === m)) clearInvite(room);
   }
 
+  // Once both seats are filled, by any route (open seat, Take a seat, accepted invitation, quick match), a free
+  // seat is filled only by invitation from then on.
+  function useOpenSeat(room) {
+    if (room.seats.blue && room.seats.red) room.openSeat = false;
+  }
+
   // A new member record for a user who has just come into a room.
   function newMember(user) {
     return { userId: user.id, username: user.username, guest: user.guest, socketId: null, online: false };
@@ -373,6 +379,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       kind: room.kind,
       role,
       you: watching ? null : role,
+      openSeat: room.openSeat, // a free seat goes to whoever enters the code (or sits) until both seats are filled once
       seats: { blue: seat('blue'), red: seat('red') },
       members,
       invite: inviteView(room, userId, now),
@@ -506,8 +513,8 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       }
     }
 
-    // Puts this socket on a member's record: `fresh` is true when the member has just been seated.
-    function attach(r, member, fresh) {
+    // Puts this socket on a member's record and says `joined`; no state is sent yet.
+    function bind(r, member) {
       leaveCurrent(r);
       const user = socket.data.user;
       room = r;
@@ -516,19 +523,26 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       member.guest = user.guest;
       member.socketId = socket.id;
       member.online = true;
-      if (r.seats.blue && r.seats.red) G.startSetupTimer(r.game); // both commanders present
       socket.emit('joined', { code: r.code, color, role: color || 'spectator' });
+    }
+
+    // Puts this socket on a member's record: `fresh` is true when the member has just been seated.
+    function attach(r, member, fresh) {
+      bind(r, member);
+      if (r.seats.blue && r.seats.red) G.startSetupTimer(r.game); // both commanders present
       broadcast(r);
       if (fresh && color) applyDefault(r, color).catch((e) => console.error('Default layout failed:', e.message));
     }
 
-    // Lets the quick-match queue seat this socket: a new member in a free colour, with its default layout.
-    socket.data.attach = (r, role) => {
+    // Lets the quick-match queue put this socket in the room: it gets a member record in `role`'s seat.
+    // The queue seats both players before anyone is sent a state, so no one sees a half-empty table.
+    socket.data.seatMember = (r, role) => {
       const member = newMember(socket.data.user);
       r.members.set(member.userId, member);
       r.seats[role] = member;
-      attach(r, member, true);
+      return member;
     };
+    socket.data.bind = (r, member) => bind(r, member);
 
     socket.on('create', handle(async ({ timeControl }) => {
       if (!(await stillSignedIn(socket))) return;
@@ -565,7 +579,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       const free = r.openSeat && !watch ? G.COLORS.find((c) => !r.seats[c]) : null;
       if (free) {
         r.seats[free] = member;
-        if (r.seats.blue && r.seats.red) r.openSeat = false; // the open seat has been used
+        useOpenSeat(r);
       }
       attach(r, member, Boolean(free));
     }));
@@ -621,10 +635,14 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
 
     const mayLeaveTable = (r) => r.game.phase === 'over' || r.game.phase === 'setup';
 
-    // The member gives up their seat (it stays free; the other player waits in a fresh game).
+    // The member gives up their seat (it stays free; the other player waits in a fresh game, with their
+    // default layout placed as at any new setup).
     function vacate(r, member) {
       for (const c of G.COLORS) if (r.seats[c] === member) r.seats[c] = null;
       resetTable(r);
+      for (const c of G.COLORS) {
+        if (r.seats[c]) applyDefault(r, c).catch((e) => console.error('Default layout failed:', e.message));
+      }
     }
 
     function removeFromRoom(r, member) {
@@ -678,8 +696,13 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
         queue.delete(id);
         const r = createRoom(tc, 'quick');
         const [mine, yours] = Math.random() < 0.5 ? ['blue', 'red'] : ['red', 'blue'];
-        theirs.data.attach(r, yours);
-        socket.data.attach(r, mine);
+        const theirMember = theirs.data.seatMember(r, yours);
+        const myMember = socket.data.seatMember(r, mine);
+        theirs.data.bind(r, theirMember);
+        socket.data.bind(r, myMember);
+        G.startSetupTimer(r.game); // both commanders present
+        broadcast(r);
+        for (const c of G.COLORS) applyDefault(r, c).catch((e) => console.error('Default layout failed:', e.message));
         return;
       }
       const entry = { userId: user.id, tc, since: Date.now(), socketId: socket.id };
@@ -704,8 +727,8 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
     // Seats a member in a free colour: the open seat is used up once both are taken, and setup starts.
     function seat(r, member, c) {
       r.seats[c] = member;
+      useOpenSeat(r);
       if (r.seats.blue && r.seats.red) {
-        r.openSeat = false;
         clearInvite(r);
         G.startSetupTimer(r.game);
       }

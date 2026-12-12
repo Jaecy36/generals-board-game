@@ -58,7 +58,6 @@ let queuePending = false; // Find a match clicked, the server has not answered y
 let spectatorFlip = false; // spectators see the board from blue's side unless they flip it (local only)
 let roomKey = ''; // what the room list last showed, so unrelated updates don't rebuild it (and steal focus)
 let inviteAnswered = false; // Accept/Decline clicked: don't reopen the dialog before the server's answer
-const seenFull = new Set(); // codes of rooms seen with both seats taken: their open seat is used up
 
 // ---------- sound toggle ----------
 
@@ -119,6 +118,7 @@ function returnToLobby() {
   lobbyStatus('');
   if (code) $('codeInput').value = code;
   if ($('inviteDialog').open) $('inviteDialog').close();
+  FX.clearTitle(); // a game-over title must not follow you to the lobby
   renderLayouts(); // hides the panel and closes the save dialog
 }
 
@@ -777,7 +777,6 @@ socket.on('state', (next) => {
   if (state.phase !== 'setup') selectedTray = null;
   if (state.phase === 'over') selectedSquare = null;
   if (!state.invite || !state.invite.from) inviteAnswered = false;
-  if (state.seats.blue && state.seats.red) seenFull.add(state.code);
   if (state.you) document.body.dataset.color = state.you;
   else delete document.body.dataset.color; // spectators: no team colour for the page
   document.body.dataset.role = state.role;
@@ -788,8 +787,9 @@ socket.on('state', (next) => {
 
 const seatsKey = (s) => G2.map((c) => (s.seats[c] ? s.seats[c].name : '')).join('|');
 
-// Someone sat down or got up: the board was reset, so no move FX, just say who.
+// Someone sat down or got up: the board was reset, so no move FX (and no stale game-over title), just say who.
 function announceSeats(prev) {
+  FX.clearTitle();
   for (const c of G2) {
     const was = prev.seats[c] && prev.seats[c].name;
     const now = state.seats[c] && state.seats[c].name;
@@ -840,6 +840,7 @@ function react(prev, before) {
     if (state.ready[me] && !prev.ready[me]) Sound.play('select');
   }
   if (newGame) {
+    FX.clearTitle(); // the old result's title gives way (FX.title below replaces it too)
     Sound.play('shuffle');
     FX.title('Rematch', me ? 'Set up your army' : 'The commanders are deploying', '');
   }
@@ -872,7 +873,7 @@ function react(prev, before) {
     const delay = newMove && newMove.challenge ? 900 : 300;
     const code = state.code;
     setTimeout(() => {
-      if (!state || state.code !== code) return; // back in the lobby (or another room) meanwhile
+      if (!state || state.code !== code || state.phase !== 'over') return; // back in the lobby, another room, or a reset table
       const why = reasonText();
       if (state.winner === 'draw') {
         Sound.play('draw');
@@ -944,11 +945,11 @@ const enemy = () => (state.you === 'blue' ? 'red' : 'blue'); // only meaningful 
 const threatened = (s = state) => Boolean(s.you) && s.phase === 'playing' && s.units.some((u) => u.color !== s.you && u.pos && u.pos[0] === BACK_ROW[u.color]);
 const myName = () => (Account.user ? Account.user.username.toLowerCase() : null);
 const isMe = (name) => Boolean(myName()) && String(name || '').toLowerCase() === myName();
-// Take a seat is offered for an empty table, or for the open seat (never seen used in this room).
+// Same rule as the server's `sit`: a free seat, and either the open seat is unused or no one is seated.
 function canSit() {
   if (!state || state.role !== 'spectator' || state.kind !== 'private') return false;
   const free = G2.filter((c) => !state.seats[c]).length;
-  return free === 2 || (free === 1 && !seenFull.has(state.code));
+  return free > 0 && (Boolean(state.openSeat) || free === 2);
 }
 
 function resultText() {
@@ -1011,9 +1012,14 @@ function renderBanner() {
   if (state.invite && state.invite.to) return showBanner(`Waiting for ${state.invite.to} to answer…`, 'wait');
   if (!state.seats[opp]) {
     if (state.kind === 'quick') return showBanner('Your opponent left the room. Click "Find new match" to play someone else.', 'warn');
-    if (state.members.some((m) => m.role === 'spectator' && m.online)) {
-      return showBanner('The other seat is free. Invite someone watching from "In this room", or send the invite link to a friend.', 'info');
+    // Once the open seat has been used, a friend arriving by link only watches until invited.
+    const watchers = state.members.some((m) => m.role === 'spectator' && m.online);
+    if (!state.openSeat) {
+      return showBanner(watchers
+        ? 'The other seat is free. Invite someone watching from "In this room".'
+        : 'The other seat is free. Friends who open the invite link can watch; invite one from "In this room" to play.', 'info');
     }
+    if (watchers) return showBanner('The other seat is free. Invite someone watching from "In this room", or send the invite link to a friend.', 'info');
     return showBanner('Waiting for your friend. Click "Copy invite link" and send it to them. You can deploy your army meanwhile.', 'info');
   }
   if (!state.seats[opp].online && state.phase !== 'over') {
