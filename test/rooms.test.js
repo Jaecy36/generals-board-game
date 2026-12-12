@@ -357,3 +357,48 @@ test('a non-member cannot open a quick room', async () => {
   s.emit('join', { code });
   assert.equal(await next(s, 'problem'), "That's a quick match; only its two players can open it.");
 });
+
+// ---- Task 3 carry-overs ----
+
+test('sit from a seated player says they already have a seat', async () => {
+  const { a } = await table('Seat1', 'Seat2');
+  a.emit('sit');
+  assert.equal(await next(a, 'problem'), 'You already have a seat.');
+});
+
+test('invitation cleared when the invitee disconnects', async () => {
+  const { a, b, code } = await table('Disc1', 'Disc2');
+  const z = await enter(await guest('Disc3'), code);
+  b.emit('leaveTable');
+  await stateWhere(b, (x) => x.role === 'spectator');
+  a.emit('invite', { username: 'Disc3' });
+  await stateWhere(a, (x) => x.invite);
+  z.s.close();
+  const st = await stateWhere(a, (x) => x.invite === null);
+  assert.equal(st.invite, null);
+  assert.equal(h.srv.rooms.get(code).invite, null);
+});
+
+test("the remaining player's default layout is placed when the second seat is filled", async () => {
+  const alex = await guest('Dflt1');
+  const a = await h.connect(alex);
+  const seen = stateWhere(a, (x) => x.units.length === 21);
+  a.emit('create', { timeControl: 'none' });
+  const { code } = await next(a, 'joined');
+  a.emit('randomize');
+  await seen;
+  a.emit('layouts:save', { name: 'Fav' });
+  const [layout] = await next(a, 'layouts');
+  a.emit('layouts:default', { id: layout.id });
+  await next(a, 'layouts');
+  const k = await enter(await guest('Dflt2'), code);
+  const z = await enter(await guest('Dflt3'), code);
+  await stateWhere(a, (x) => x.seats.red);
+  k.s.emit('leaveTable');
+  await stateWhere(a, (x) => x.units.filter((u) => u.pos).length === 0 && !x.seats.red);
+  a.emit('invite', { username: 'Dflt3' });
+  await stateWhere(z.s, (x) => x.invite);
+  z.s.emit('inviteAnswer', { accept: true });
+  const st = await stateWhere(a, (x) => x.seats.red && x.units.filter((u) => u.pos).length === 21);
+  assert.equal(st.you, 'blue');
+});

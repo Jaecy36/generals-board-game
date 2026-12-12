@@ -109,6 +109,9 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
    *  members: Map userId -> member = { userId, username, guest, socketId, online }; a seat is a member (or null) */
   const rooms = new Map();
 
+  // userId -> { userId, tc, since, socketId }: people waiting for a quick match (one entry per user).
+  const queue = new Map();
+
   const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   function newRoomCode() {
     let code;
@@ -455,6 +458,14 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
     return socket.connected;
   }
 
+  // Takes a user out of the queue; `notify` tells the socket that was waiting.
+  function dequeue(userId, notify = true) {
+    const entry = queue.get(userId);
+    if (!entry) return;
+    queue.delete(userId);
+    if (notify) io.to(entry.socketId).emit('queue', { waiting: false });
+  }
+
   io.on('connection', (socket) => {
     let room = null;
     let color = null;
@@ -511,8 +522,17 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       if (fresh && color) applyDefault(r, color).catch((e) => console.error('Default layout failed:', e.message));
     }
 
+    // Lets the quick-match queue seat this socket: a new member in a free colour, with its default layout.
+    socket.data.attach = (r, role) => {
+      const member = newMember(socket.data.user);
+      r.members.set(member.userId, member);
+      r.seats[role] = member;
+      attach(r, member, true);
+    };
+
     socket.on('create', handle(async ({ timeControl }) => {
       if (!(await stillSignedIn(socket))) return;
+      dequeue(socket.data.user.id);
       const tc = Object.hasOwn(tcs, timeControl) ? timeControl : DEFAULT_TC;
       const r = createRoom(tc, 'private');
       const user = socket.data.user;
@@ -524,6 +544,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
 
     socket.on('join', handle(async ({ code, watch, rejoinOnly }) => {
       if (!(await stillSignedIn(socket))) return;
+      dequeue(socket.data.user.id);
       const r = rooms.get(String(code || '').trim().toUpperCase());
       if (!r) return fail('No game with that code. Check it or create a new game.');
       const user = socket.data.user;
@@ -637,8 +658,42 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       removeFromRoom(room, member);
     }));
 
+    // ---- quick match: one waiting list, paired by time control ----
+    socket.on('queue:join', handle(async ({ timeControl }) => {
+      if (!(await stillSignedIn(socket))) return;
+      const user = socket.data.user;
+      const tc = Object.hasOwn(tcs, timeControl) ? timeControl : DEFAULT_TC;
+      if (room) {
+        const member = room.members.get(user.id);
+        if (member) {
+          if (roleOf(room, user.id) !== 'spectator' && !mayLeaveTable(room)) return fail(LEAVE_REFUSAL);
+          removeFromRoom(room, member);
+        }
+      }
+      dequeue(user.id); // a second tab replaces the first
+      for (const [id, other] of queue) {
+        const theirs = io.sockets.sockets.get(other.socketId);
+        if (!theirs || !theirs.connected) { queue.delete(id); continue; }
+        if (id === user.id || other.tc !== tc) continue;
+        queue.delete(id);
+        const r = createRoom(tc, 'quick');
+        const [mine, yours] = Math.random() < 0.5 ? ['blue', 'red'] : ['red', 'blue'];
+        theirs.data.attach(r, yours);
+        socket.data.attach(r, mine);
+        return;
+      }
+      const entry = { userId: user.id, tc, since: Date.now(), socketId: socket.id };
+      queue.set(user.id, entry);
+      socket.emit('queue', { waiting: true, tc, since: entry.since });
+    }));
+
+    socket.on('queue:leave', handle(async () => {
+      const entry = queue.get(socket.data.user?.id);
+      if (entry && entry.socketId === socket.id) dequeue(entry.userId);
+    }));
+
     socket.on('sit', table((_, member, role) => {
-      if (role !== 'spectator') return fail(SPECTATOR_REFUSAL);
+      if (role !== 'spectator') return fail('You already have a seat.');
       if (room.kind === 'quick') return fail(NO_SPECTATORS);
       const free = G.COLORS.find((c) => !room.seats[c]);
       const empty = !room.seats.blue && !room.seats.red;
@@ -656,14 +711,14 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       }
       syncColor();
       broadcast(r);
-      applyDefault(r, c).catch((e) => console.error('Default layout failed:', e.message));
+      // A new face at the table: whoever has nothing placed gets their default layout (as after a rematch).
+      for (const col of G.COLORS) applyDefault(r, col).catch((e) => console.error('Default layout failed:', e.message));
     }
 
     socket.on('invite', table(({ username }, member, role) => {
       if (role === 'spectator') return fail('Only a seated player can invite.');
       if (room.kind === 'quick') return fail(NO_SPECTATORS);
       if (G.COLORS.every((c) => room.seats[c])) return fail('The other seat is taken.');
-      if (room.game.phase === 'playing') return fail(LEAVE_REFUSAL);
       if (room.invite) return fail('Wait for the current invitation.');
       const want = String(username ?? '').trim().toLowerCase();
       const target = [...room.members.values()].find((m) => m.online && m.username.toLowerCase() === want && roleOf(room, m.userId) === 'spectator');
@@ -751,6 +806,8 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
     }
 
     socket.on('disconnect', () => {
+      const queued = queue.get(socket.data.user?.id);
+      if (queued && queued.socketId === socket.id) queue.delete(queued.userId);
       if (!room) return;
       const m = room.members.get(socket.data.user.id);
       if (m && m.socketId === socket.id) {
