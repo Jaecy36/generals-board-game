@@ -76,6 +76,10 @@ async function exercise(store) {
   await store.deleteSession('p2');
 
   // stats
+  assert.equal((await store.getUser(sam.id)).skin, null);
+  await store.setSkin(sam.id, 'field');
+  assert.equal((await store.getUser(sam.id)).skin, 'field');
+  assert.equal((await store.getUserByName('sam')).skin, 'field');
   await store.setPassword(sam.id, 'h2');
   assert.equal((await store.getUser(sam.id)).guest, false);
   assert.equal(await store.record({ blue: alex.id, red: sam.id, winner: 'blue' }), true);

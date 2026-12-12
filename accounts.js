@@ -12,7 +12,9 @@ const WRONG = 'Wrong username or password.';
 let dummyHash = null;
 const getDummyHash = () => (dummyHash ||= A.hashPassword(A.newToken()));
 
-const publicUser = (u) => ({ username: u.username, guest: u.guest });
+const SKINS = ['command', 'field', 'keep'];
+
+const publicUser = (u) => ({ username: u.username, guest: u.guest, skin: u.skin || 'command' });
 
 // Reads the session cookie. Returns { user, tokenHash, token, session } or null (no cookie, unknown or
 // expired session, or a user who no longer exists).
@@ -119,7 +121,16 @@ function accountRoutes(store, { loginLimiter, signupLimiter }) {
     const problem = A.checkPassword(body(req).password);
     if (problem) return res.status(400).json({ error: problem });
     await store.setPassword(found.user.id, await A.hashPassword(body(req).password));
-    res.json({ user: { username: found.user.username, guest: false } });
+    res.json({ user: publicUser({ ...found.user, guest: false }) });
+  }));
+
+  router.post('/skin', wrap(async (req, res) => {
+    const found = await userFromCookie(store, req.headers.cookie);
+    if (!found) return res.status(401).json({ error: 'Sign in first.' });
+    const { skin } = body(req);
+    if (typeof skin !== 'string' || !SKINS.includes(skin)) return res.status(400).json({ error: 'Unknown skin.' });
+    await store.setSkin(found.user.id, skin);
+    res.json({ user: publicUser({ ...found.user, skin }) });
   }));
 
   router.post('/logout', wrap(async (req, res) => {
@@ -153,4 +164,4 @@ function accountRoutes(store, { loginLimiter, signupLimiter }) {
   return router;
 }
 
-module.exports = { accountRoutes, userFromCookie, renewIfDue };
+module.exports = { SKINS, accountRoutes, userFromCookie, renewIfDue };

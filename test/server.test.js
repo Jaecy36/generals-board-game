@@ -15,7 +15,7 @@ test.after(async () => { await h.close(); });
 test('register, me, logout', async () => {
   const reg = await h.post('/api/auth/register', { username: 'Alex', password: 'password1' });
   assert.equal(reg.status, 200);
-  assert.deepEqual(reg.json, { user: { username: 'Alex', guest: false } });
+  assert.deepEqual(reg.json, { user: { username: 'Alex', guest: false, skin: 'command' } });
   assert.ok(reg.cookie, 'gsid cookie set');
   assert.match(reg.setCookie, /HttpOnly/);
   assert.match(reg.setCookie, /SameSite=Lax/);
@@ -23,7 +23,7 @@ test('register, me, logout', async () => {
 
   const me = await h.get('/api/auth/me', reg.cookie);
   assert.equal(me.status, 200);
-  assert.deepEqual(me.json, { user: { username: 'Alex', guest: false } });
+  assert.deepEqual(me.json, { user: { username: 'Alex', guest: false, skin: 'command' } });
 
   const out = await h.post('/api/auth/logout', {}, reg.cookie);
   assert.equal(out.status, 200);
@@ -52,7 +52,7 @@ test('login', async () => {
 
   const ok = await h.post('/api/auth/login', { username: 'ALEX', password: 'password1' });
   assert.equal(ok.status, 200);
-  assert.deepEqual(ok.json, { user: { username: 'Alex', guest: false } });
+  assert.deepEqual(ok.json, { user: { username: 'Alex', guest: false, skin: 'command' } });
   assert.ok(ok.cookie);
   alexCookie = ok.cookie;
 });
@@ -65,10 +65,26 @@ test('duplicate names', async () => {
   assert.equal(g.status, 409);
 });
 
+test('skin preference is saved on the account', async () => {
+  const reg = await h.post('/api/auth/register', { username: 'Skinny', password: 'password1' });
+  assert.equal(reg.json.user.skin, 'command');
+  const ok = await h.post('/api/auth/skin', { skin: 'keep' }, reg.cookie);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.json, { user: { username: 'Skinny', guest: false, skin: 'keep' } });
+  assert.equal((await h.get('/api/auth/me', reg.cookie)).json.user.skin, 'keep');
+  const bad = await h.post('/api/auth/skin', { skin: 'neon' }, reg.cookie);
+  assert.equal(bad.status, 400);
+  assert.deepEqual(bad.json, { error: 'Unknown skin.' });
+  assert.equal((await h.get('/api/auth/me', reg.cookie)).json.user.skin, 'keep');
+  const anon = await h.post('/api/auth/skin', { skin: 'field' });
+  assert.equal(anon.status, 401);
+  assert.deepEqual(anon.json, { error: 'Sign in first.' });
+});
+
 test('guest and upgrade', async () => {
   const g = await h.post('/api/auth/guest', { username: 'Sam' });
   assert.equal(g.status, 200);
-  assert.deepEqual(g.json, { user: { username: 'Sam', guest: true } });
+  assert.deepEqual(g.json, { user: { username: 'Sam', guest: true, skin: 'command' } });
 
   const guestLogin = await h.post('/api/auth/login', { username: 'Sam', password: 'password1' });
   assert.equal(guestLogin.status, 401);
@@ -78,7 +94,7 @@ test('guest and upgrade', async () => {
   assert.equal(short.status, 400);
   const up = await h.post('/api/auth/upgrade', { password: 'password2' }, g.cookie);
   assert.equal(up.status, 200);
-  assert.deepEqual(up.json, { user: { username: 'Sam', guest: false } });
+  assert.deepEqual(up.json, { user: { username: 'Sam', guest: false, skin: 'command' } });
   const again = await h.post('/api/auth/upgrade', { password: 'password3' }, g.cookie);
   assert.equal(again.status, 400);
 

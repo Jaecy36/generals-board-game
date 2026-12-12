@@ -96,6 +96,7 @@ function fileStore(dir) {
     id: u.id,
     username: u.username,
     guest: u.guest,
+    skin: u.skin || null,
     createdAt: new Date(u.createdAt),
     lastPlayed: toDate(u.lastPlayed)
   });
@@ -150,6 +151,12 @@ function fileStore(dir) {
     async getUserByName(name) {
       const u = byKey(usernameKey(name));
       return u ? { ...pubUser(u), passwordHash: u.passwordHash } : null;
+    },
+    async setSkin(id, skin) {
+      const u = db.users[id];
+      if (!u) return;
+      u.skin = skin;
+      await persist();
     },
     async setPassword(id, hash) {
       const u = db.users[id];
@@ -337,7 +344,9 @@ const SCHEMA_SQL = [
     cells TEXT NOT NULL,
     is_default BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL
-  )`
+  )`,
+  // The live database already has users, so the skin column is added separately.
+  'ALTER TABLE users ADD COLUMN IF NOT EXISTS skin TEXT'
 ];
 
 const UPSERT_SQL = `INSERT INTO user_stats (user_id, wins, losses, draws, points, streak, best_streak, last_played)
@@ -365,6 +374,7 @@ function pgStore(pool) {
     id: r.id,
     username: r.username,
     guest: r.guest,
+    skin: r.skin || null,
     createdAt: toDate(r.created_at),
     lastPlayed: toDate(r.last_played)
   });
@@ -412,6 +422,9 @@ function pgStore(pool) {
     async getUserByName(name) {
       const r = (await q('SELECT * FROM users WHERE name_key = $1', [usernameKey(name)])).rows[0];
       return r ? { ...userFrom(r), passwordHash: r.password_hash } : null;
+    },
+    async setSkin(id, skin) {
+      await q('UPDATE users SET skin = $2 WHERE id = $1', [id, skin]);
     },
     async setPassword(id, hash) {
       await q('UPDATE users SET password_hash = $2, guest = false WHERE id = $1', [id, hash]);
