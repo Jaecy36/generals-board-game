@@ -971,7 +971,7 @@ function react(prev, before) {
       } else if (state.winner === state.you) {
         Sound.play('victory');
         FX.title('Victory', why, 'win', true);
-        FX.confetti([...FX.TEAM_COLORS[me], '#f0c76a', '#ffe39a', '#ffffff']);
+        FX.confetti([...FX.TEAM_COLORS[me], ...FX.colors('confetti', ['#f0c76a', '#ffe39a', '#ffffff'])]);
       } else {
         Sound.play('defeat');
         FX.title('Defeat', why, 'lose', true);

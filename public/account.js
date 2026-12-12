@@ -8,7 +8,7 @@ const Account = (() => {
   const OFFLINE = "Can't reach the server. Check your connection and try again.";
   const BUTTONS = ['loginBtn', 'registerBtn', 'guestBtn', 'addPwBtn', 'signOutBtn', 'upgradeSubmit'];
 
-  let user = null; // { username, guest } or null
+  let user = null; // { username, guest, skin } or null
   let onChange = () => {};
   let notify = () => {};
   let busy = false;
@@ -59,7 +59,8 @@ const Account = (() => {
 
   // Changes who is signed in and tells client.js (which reconnects its socket so the server sees the cookie).
   function setUser(next) {
-    user = next ? { username: String(next.username), guest: Boolean(next.guest) } : null;
+    user = next ? { username: String(next.username), guest: Boolean(next.guest), skin: next.skin } : null;
+    if (user && typeof Skins !== 'undefined') Skins.fromUser(user); // the account's saved skin (skins.js)
     render();
     onChange(user);
   }
@@ -166,7 +167,8 @@ const Account = (() => {
     $('upgradeCancel').addEventListener('click', () => $('upgradeDialog').close());
 
     const res = await call('GET', 'me');
-    user = res.ok && res.data.user ? { username: String(res.data.user.username), guest: Boolean(res.data.user.guest) } : null;
+    user = res.ok && res.data.user ? { username: String(res.data.user.username), guest: Boolean(res.data.user.guest), skin: res.data.user.skin } : null;
+    if (user && typeof Skins !== 'undefined') Skins.fromUser(user);
     if (!res.ok && res.status !== 401) setStatus("Couldn't check your sign-in. Reload the page to try again.", 'error');
     render();
     return user;

@@ -1,0 +1,514 @@
+/* ============================================================
+   Skins: alternate looks for the same page (see docs/DESIGN.md, "Skins").
+   skins.js sets body[data-skin] (and the same attribute on <html>, used only for the page background and
+   colour scheme). `command` is style.css as it is, so it has no block here.
+   Layout of this file:
+     1. The Skin menu (shared by every skin, drawn with the active skin's variables)
+     2. One self-contained block per skin, each starting with its variables
+   ============================================================ */
+
+/* ---------- 1. Skin menu (header) ---------- */
+.skin-wrap { position: relative; display: flex; }
+.skin-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  width: min(280px, calc(100vw - 24px));
+  padding: 4px;
+  background: #0f161e;
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--brass);
+  border-radius: 10px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+.skin-menu[hidden] { display: none; }
+.skin-item {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: baseline;
+  padding: 8px 10px 8px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.skin-item:hover, .skin-item:focus-visible { background: rgba(212, 166, 74, 0.14); }
+.skin-item:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--brass); }
+.skin-check { grid-row: span 2; color: var(--brass-hi); font-weight: 700; visibility: hidden; text-align: center; }
+.skin-item[aria-checked='true'] .skin-check { visibility: visible; }
+.skin-name { font-family: var(--font-ui); font-weight: 700; font-size: 0.98rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.skin-blurb { font-size: 0.8rem; line-height: 1.35; color: var(--muted); }
+#skinBtn[aria-expanded='true'] { border-color: var(--brass); }
+@media (max-width: 760px) {
+  .skin-wrap { flex: 1; }
+  .skin-wrap > .btn { flex: 1; }
+  .skin-menu { right: auto; left: 0; } /* the button sits at the left of its row here */
+}
+
+/* ============================================================
+   2a. FIELD MANUAL (`field`)
+   A printed cardboard-wargame / field-manual sheet: cream paper, olive-black ink, flat spot inks for the two
+   teams, one signal orange for selection and the last move. No gradients, glows, blur or backdrop-filter:
+   the only `*-gradient()` functions here have hard stops, used as printed patterns (grid, hatching,
+   crosshairs). Square corners, ink rules and hard offset shadows like a misregistered second ink.
+   ============================================================ */
+body[data-skin='field'] {
+  color-scheme: light;
+  --ink: #efe7d4;            /* page (paper); style.css calls the page colour --ink */
+  --panel: #f7f2e5;          /* card stock */
+  --panel-2: #e6dcc3;        /* a darker well */
+  --line: #9a9580;           /* pencil rule */
+  --line-soft: rgba(31, 35, 24, 0.12);
+  --text: #1f2318;           /* olive-black ink */
+  --muted: #575a48;
+  --brass: #1f2318;          /* style.css's UI accent: ink in this skin */
+  --brass-hi: #1f2318;
+  --brass-dim: rgba(31, 35, 24, 0.35);
+  --blue: #26457a;           /* team spot inks */
+  --blue-hi: #26457a;
+  --blue-deep: #1a3156;
+  --red: #a3392b;
+  --red-hi: #963322;         /* brick for text */
+  --red-deep: #6e2219;
+  --ok: #3f6b2a;
+  --warn: #b37a12;
+  --font-display: 'Archivo Black', 'Arial Black', Impact, sans-serif;
+  --font-ui: 'Archivo Narrow', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  --font-body: 'Courier Prime', 'Courier New', Courier, monospace;
+  /* skin-only tokens */
+  --fm-paper: #efe7d4;
+  --fm-card: #fbf8ef;
+  --fm-shade: #cfc4a6;       /* the cardboard edge under a raised card */
+  --fm-signal: #d2561f;      /* selection and last move (not for text) */
+  --fm-signal-text: #a3420f;
+  --fm-ok-text: #365d23;
+  --fm-warn-text: #7f5600;
+  --fm-alert: #9a3412;
+  --fm-rule: 1.5px solid var(--text);
+  --fm-grid: rgba(31, 35, 24, 0.055);
+  /* fx.js reads these (space separated) */
+  --fx-spark: #1f2318 #d2561f #1f2318;
+  --fx-impact: #d2561f;
+  --fx-team-blue: #26457a #1a3156 #1f2318;
+  --fx-team-red: #a3392b #6e2219 #1f2318;
+  --fx-confetti: #d2561f #1f2318 #efe7d4;
+  --fx-flash: rgba(210, 86, 31, 0.55);
+  --fx-flash-end: rgba(210, 86, 31, 0);
+  --fx-shatter-filter: none;
+  font-family: var(--font-body);
+  color: var(--text);
+}
+/* the sheet: paper with a faint printed grid (on <html> so it fills the window) */
+html[data-skin='field'] {
+  color-scheme: light;
+  background:
+    repeating-linear-gradient(0deg, rgba(31, 35, 24, 0.055) 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, rgba(31, 35, 24, 0.055) 0 1px, transparent 1px 24px),
+    #efe7d4;
+  background-attachment: fixed;
+}
+body[data-skin='field'] #game:fullscreen {
+  background:
+    repeating-linear-gradient(0deg, var(--fm-grid) 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, var(--fm-grid) 0 1px, transparent 1px 24px),
+    var(--fm-paper);
+}
+body[data-skin='field'] ::selection { background: var(--text); color: var(--fm-paper); }
+
+/* focus: a solid ink ring, offset so it shows on ink and paper alike */
+body[data-skin='field'] :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+body[data-skin='field'] input:focus-visible, body[data-skin='field'] select:focus-visible { outline: none; }
+
+/* ---------- buttons & inputs ---------- */
+body[data-skin='field'] .btn {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  border-radius: 2px;
+  border: var(--fm-rule);
+  background: var(--fm-card);
+  color: var(--text);
+  box-shadow: 2px 2px 0 var(--text);
+  transition: transform 100ms ease, box-shadow 100ms ease, background 100ms ease;
+}
+body[data-skin='field'] .btn:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--text); background: #fffdf6; border-color: var(--text); }
+body[data-skin='field'] .btn:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--text); }
+body[data-skin='field'] .btn:disabled { box-shadow: none; }
+body[data-skin='field'] .btn.primary { background: var(--text); color: var(--fm-paper); border-color: var(--text); box-shadow: 3px 3px 0 var(--fm-signal); }
+body[data-skin='field'] .btn.primary:hover:not(:disabled) { background: var(--text); box-shadow: 4px 4px 0 var(--fm-signal); }
+body[data-skin='field'] .btn.ghost { background: transparent; box-shadow: none; }
+body[data-skin='field'] .btn.ghost:hover:not(:disabled) { background: var(--fm-card); box-shadow: 2px 2px 0 var(--text); }
+/* danger: a caution hatch behind ink type */
+body[data-skin='field'] .btn.danger {
+  background: repeating-linear-gradient(135deg, rgba(210, 86, 31, 0.28) 0 3px, transparent 3px 7px), var(--fm-card);
+  color: var(--text);
+  border-color: var(--text);
+}
+body[data-skin='field'] .icon-btn { border-radius: 2px; border: var(--fm-rule); background: transparent; color: var(--text); }
+body[data-skin='field'] .icon-btn:hover { background: var(--fm-card); }
+body[data-skin='field'] .icon-btn[aria-pressed='false'] { color: var(--muted); }
+
+body[data-skin='field'] input, body[data-skin='field'] select {
+  border-radius: 2px;
+  border: var(--fm-rule);
+  background: var(--fm-card);
+  color: var(--text);
+}
+body[data-skin='field'] input::placeholder { color: var(--muted); opacity: 1; }
+body[data-skin='field'] input:focus, body[data-skin='field'] select:focus { border-color: var(--text); box-shadow: 3px 3px 0 var(--fm-signal); }
+body[data-skin='field'] select option { background: var(--fm-card); color: var(--text); }
+body[data-skin='field'] .field-label { color: var(--muted); }
+
+/* ---------- header ---------- */
+body[data-skin='field'] .site-header { padding-bottom: 12px; border-bottom: 2px solid var(--text); box-shadow: 0 3px 0 var(--fm-paper), 0 4px 0 var(--text); margin-bottom: 20px; }
+body[data-skin='field'] .brand-mark { color: var(--text); filter: none; }
+body[data-skin='field'] .brand h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--text);
+  text-shadow: 2px 2px 0 rgba(210, 86, 31, 0.55); /* the second ink, slightly out of register */
+}
+body[data-skin='field'] .brand p { color: var(--muted); font-family: var(--font-body); text-transform: none; letter-spacing: 0.02em; font-size: 0.82rem; }
+body[data-skin='field'] .account-box { border-right: var(--fm-rule); }
+body[data-skin='field'] .user-name { color: var(--text); }
+body[data-skin='field'] .tag.guest-tag { border: 1px solid var(--text); color: var(--text); background: transparent; }
+@media (max-width: 760px) {
+  body[data-skin='field'] .account-box { border-right: 0; border-bottom: var(--fm-rule); }
+}
+
+/* Skin menu */
+body[data-skin='field'] .skin-menu { background: var(--panel); border: var(--fm-rule); border-top: 4px solid var(--text); border-radius: 2px; box-shadow: 4px 4px 0 var(--text); }
+body[data-skin='field'] .skin-item { border-radius: 0; }
+body[data-skin='field'] .skin-item:hover, body[data-skin='field'] .skin-item:focus-visible { background: rgba(210, 86, 31, 0.14); }
+body[data-skin='field'] .skin-item:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--text); }
+body[data-skin='field'] .skin-check { color: var(--fm-signal-text); }
+body[data-skin='field'] #skinBtn[aria-expanded='true'] { background: var(--text); color: var(--fm-paper); }
+
+/* ---------- lobby ---------- */
+body[data-skin='field'] .lobby {
+  background: var(--panel);
+  border: 2px solid var(--text);
+  border-radius: 2px;
+  box-shadow: 6px 6px 0 var(--fm-shade);
+  padding-top: 34px;
+}
+/* a hatched band across the top of the sheet */
+body[data-skin='field'] .lobby::before { height: 10px; background: repeating-linear-gradient(135deg, var(--text) 0 2px, transparent 2px 6px); border-bottom: var(--fm-rule); }
+body[data-skin='field'] .lobby-hero h2 { font-family: var(--font-display); font-weight: 400; text-transform: uppercase; font-size: 1.55rem; letter-spacing: 0.01em; }
+body[data-skin='field'] .lobby-hero p { color: var(--muted); }
+body[data-skin='field'] .lobby-row label, body[data-skin='field'] .eyebrow { color: var(--text); }
+body[data-skin='field'] .lobby-card { background: var(--fm-card); border: var(--fm-rule); border-radius: 2px; }
+body[data-skin='field'] .lobby-card h3 { font-weight: 700; letter-spacing: 0.08em; border-bottom: var(--fm-rule); padding-bottom: 6px; }
+body[data-skin='field'] .lobby-card p { color: var(--muted); }
+body[data-skin='field'] .join-row input { font-family: var(--font-body); font-weight: 700; }
+body[data-skin='field'] .status { color: var(--text); }
+body[data-skin='field'] .status.error, body[data-skin='field'] .form-error { color: var(--fm-alert); }
+body[data-skin='field'] .form-error:not(:empty)::before, body[data-skin='field'] .status.error:not(:empty)::before { color: var(--fm-alert); }
+body[data-skin='field'] .or-divider { color: var(--muted); }
+body[data-skin='field'] .or-divider::before, body[data-skin='field'] .or-divider::after { background: var(--text); }
+body[data-skin='field'] .lobby-card .signed-in-line { color: var(--text); }
+body[data-skin='field'] .signed-in-line strong { color: var(--text); }
+body[data-skin='field'] .lobby-card .qm-status { color: var(--text); font-family: var(--font-body); }
+body[data-skin='field'] .check-row { color: var(--text); }
+body[data-skin='field'] .check-row input { accent-color: var(--text); }
+body[data-skin='field'] .check-row input:focus-visible { outline-color: var(--text); }
+
+/* ---------- HUD ---------- */
+body[data-skin='field'] .invite strong { font-family: var(--font-body); font-weight: 700; letter-spacing: 0.2em; color: var(--text); }
+body[data-skin='field'] .matchup { border: 2px solid var(--text); border-radius: 2px; background: var(--fm-card); box-shadow: 3px 3px 0 var(--fm-shade); }
+body[data-skin='field'] .player::after { height: 4px; border-radius: 0; left: 0; right: 0; }
+body[data-skin='field'] .player.blue::after { background: var(--blue); box-shadow: none; }
+body[data-skin='field'] .player.red::after { background: var(--red); box-shadow: none; }
+body[data-skin='field'] .player.blue.active { background: repeating-linear-gradient(135deg, rgba(38, 69, 122, 0.12) 0 2px, transparent 2px 6px); }
+body[data-skin='field'] .player.red.active { background: repeating-linear-gradient(45deg, rgba(163, 57, 43, 0.12) 0 2px, transparent 2px 6px); }
+body[data-skin='field'] .player.blue .pname { color: var(--blue); }
+body[data-skin='field'] .player.red .pname { color: var(--red-hi); }
+body[data-skin='field'] .dot { background: transparent; border: 1.5px solid var(--muted); border-radius: 50%; }
+body[data-skin='field'] .dot.on { background: var(--ok); border-color: var(--ok); box-shadow: none; }
+body[data-skin='field'] .you-tag, body[data-skin='field'] .tag { border-radius: 2px; background: transparent; border: 1px solid var(--text); color: var(--text); font-family: var(--font-ui); }
+body[data-skin='field'] .tag.ready { background: var(--ok); border-color: var(--ok); color: var(--fm-paper); }
+body[data-skin='field'] .score { font-family: var(--font-display); color: var(--text); background: var(--panel-2); border-left: 2px solid var(--text); border-right: 2px solid var(--text); }
+
+/* clocks: typed figures; the running clock is printed in reverse */
+body[data-skin='field'] .tc-info strong { color: var(--text); }
+body[data-skin='field'] .setup-clock { color: var(--text); font-family: var(--font-body); }
+body[data-skin='field'] .setup-clock.low { color: var(--fm-warn-text); }
+body[data-skin='field'] .clock { font-family: var(--font-body); font-weight: 700; border-radius: 2px; background: var(--fm-paper); border: var(--fm-rule); color: var(--muted); }
+body[data-skin='field'] .clock.running { background: var(--text); border-color: var(--text); color: var(--fm-paper); }
+body[data-skin='field'] .clock.low { color: var(--fm-warn-text); border-color: var(--fm-warn-text); }
+body[data-skin='field'] .clock.low.running { background: var(--text); color: #e0a43a; }
+body[data-skin='field'] .clock.critical { background: var(--fm-alert); border-color: var(--fm-alert); color: var(--fm-paper); }
+body[data-skin='field'] .clock.out { background: transparent; color: var(--fm-alert); border-color: var(--fm-alert); }
+
+/* ---------- status banner ---------- */
+body[data-skin='field'] .banner { background: var(--fm-card); border: var(--fm-rule); border-left: 7px solid var(--muted); border-radius: 2px; color: var(--text); font-family: var(--font-ui); font-weight: 600; font-size: 1.02rem; letter-spacing: 0.02em; }
+body[data-skin='field'] .banner.turn { border-left-color: var(--ok); color: var(--text); }
+body[data-skin='field'] .banner.turn::before { color: var(--ok); }
+body[data-skin='field'] .banner.info { border-left-color: var(--text); color: var(--text); }
+body[data-skin='field'] .banner.info::before { color: var(--text); }
+body[data-skin='field'] .banner.wait::before { color: var(--muted); }
+body[data-skin='field'] .banner.warn { border-left-color: var(--warn); color: var(--text); background: repeating-linear-gradient(135deg, rgba(179, 122, 18, 0.16) 0 2px, transparent 2px 7px), var(--fm-card); }
+body[data-skin='field'] .banner.warn::before { color: var(--fm-warn-text); }
+body[data-skin='field'] .banner.win { border-left-color: var(--ok); color: var(--text); background: repeating-linear-gradient(135deg, rgba(63, 107, 42, 0.14) 0 2px, transparent 2px 7px), var(--fm-card); }
+body[data-skin='field'] .banner.win::before { color: var(--text); }
+body[data-skin='field'] .banner.lose { border-left-color: var(--fm-alert); color: var(--text); background: repeating-linear-gradient(135deg, rgba(154, 52, 18, 0.12) 0 2px, transparent 2px 7px), var(--fm-card); }
+body[data-skin='field'] .banner.lose::before { color: var(--fm-alert); }
+
+/* ---------- panels ---------- */
+body[data-skin='field'] .panel { background: var(--panel); border: var(--fm-rule); border-radius: 2px; box-shadow: 4px 4px 0 var(--fm-shade); }
+body[data-skin='field'] .panel-title { color: var(--text); font-weight: 700; letter-spacing: 0.16em; }
+body[data-skin='field'] .panel-title::after { height: 0; border-top: var(--fm-rule); background: none; }
+body[data-skin='field'] .hint { color: var(--muted); }
+
+/* ---------- board: a printed map sheet ---------- */
+body[data-skin='field'] .board-wrapper {
+  border-radius: 2px;
+  background: var(--panel-2);
+  border: 2px solid var(--text);
+  box-shadow: 6px 6px 0 var(--fm-shade);
+  transition: box-shadow 200ms ease, border-color 200ms ease;
+}
+/* your turn: the frame is printed in your team's ink, with a hard offset (no glow, no pulse) */
+body[data-skin='field'] .board-wrapper.my-turn { animation: none; border-color: var(--team, var(--text)); box-shadow: 6px 6px 0 var(--team, var(--text)); }
+body[data-skin='field'].focus-mode .board-wrapper.my-turn { animation: none; outline: 3px solid var(--team, var(--text)); outline-offset: 4px; }
+/* corner brackets become printer's registration marks */
+body[data-skin='field'] .bracket {
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--text);
+  border-radius: 50%;
+  opacity: 1;
+  background:
+    linear-gradient(var(--text), var(--text)) center / 1.5px 100% no-repeat,
+    linear-gradient(var(--text), var(--text)) center / 100% 1.5px no-repeat,
+    var(--panel-2);
+}
+body[data-skin='field'] .bracket.tl { top: -11px; left: -11px; }
+body[data-skin='field'] .bracket.tr { top: -11px; right: -11px; }
+body[data-skin='field'] .bracket.bl { bottom: -11px; left: -11px; }
+body[data-skin='field'] .bracket.br { bottom: -11px; right: -11px; }
+body[data-skin='field'] .row-labels, body[data-skin='field'] .col-labels { font-family: var(--font-body); font-weight: 700; color: var(--text); }
+
+body[data-skin='field'] .board { border-radius: 0; background: #bdb294; box-shadow: none; outline: 1.5px solid var(--text); }
+/* the front line is labelled on the map like a phase line, in the row-number margin */
+body[data-skin='field'] .board::after {
+  content: 'PL';
+  position: absolute;
+  top: 50%;
+  left: -22px;
+  width: 16px;
+  transform: translateY(-50%);
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-align: center;
+  color: var(--text);
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  body[data-skin='field'] .board::after { left: -18px; width: 12px; font-size: 0.5rem; }
+}
+body[data-skin='field'] .cell { border-radius: 0; background: #f3ecdb; box-shadow: none; }
+body[data-skin='field'] .cell.alt { background: #ebe3cd; }
+body[data-skin='field'] .cell:hover { background: #fffaf0; }
+/* home zones: diagonal hatching in each team's ink; your own setup rows in ink */
+body[data-skin='field'] .cell.home-blue { background-image: repeating-linear-gradient(135deg, rgba(38, 69, 122, 0.17) 0 1.5px, transparent 1.5px 7px); }
+body[data-skin='field'] .cell.home-red { background-image: repeating-linear-gradient(45deg, rgba(163, 57, 43, 0.17) 0 1.5px, transparent 1.5px 7px); }
+body[data-skin='field'] .cell.zone { background-image: repeating-linear-gradient(135deg, rgba(31, 35, 24, 0.16) 0 1.5px, transparent 1.5px 6px); box-shadow: inset 0 0 0 1px rgba(31, 35, 24, 0.4); }
+/* front line: a dash-dot ink rule, as on a map */
+body[data-skin='field'] .cell.front::before {
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--text) 0 12px, transparent 12px 16px, var(--text) 16px 18px, transparent 18px 22px);
+  opacity: 1;
+}
+body[data-skin='field'] .cell.last-from::after { border: 2px dashed var(--fm-signal); border-radius: 50%; }
+body[data-skin='field'] .cell.last-to { box-shadow: inset 0 0 0 2px var(--fm-signal); }
+body[data-skin='field'] .cell.selected { box-shadow: inset 0 0 0 3px var(--fm-signal), 0 0 0 2px var(--text); z-index: 2; }
+body[data-skin='field'] .cell.movable::after { background: var(--text); box-shadow: none; width: 18%; }
+body[data-skin='field'] .cell.movable:hover::after { width: 26%; }
+body[data-skin='field'] .cell.attackable::after {
+  border-radius: 0;
+  background:
+    linear-gradient(var(--fm-signal), var(--fm-signal)) top left / 26% 3px no-repeat,
+    linear-gradient(var(--fm-signal), var(--fm-signal)) top left / 3px 34% no-repeat,
+    linear-gradient(var(--fm-signal), var(--fm-signal)) top right / 26% 3px no-repeat,
+    linear-gradient(var(--fm-signal), var(--fm-signal)) top right / 3px 34% no-repeat,
+    linear-gradient(var(--fm-signal), var(--fm-signal)) bottom left / 26% 3px no-repeat,
+    linear-gradient(var(--fm-signal), var(--fm-signal)) bottom left / 3px 34% no-repeat,
+    linear-gradient(var(--fm-signal), var(--fm-signal)) bottom right / 26% 3px no-repeat,
+    linear-gradient(var(--fm-signal), var(--fm-signal)) bottom right / 3px 34% no-repeat;
+  filter: none;
+}
+body[data-skin='field'] .cell.placeable:not(.occupied)::after { border-radius: 0; border: 1.5px dashed rgba(31, 35, 24, 0.6); }
+body[data-skin='field'] .cell.threat { animation-name: fieldThreat; }
+@keyframes fieldThreat { 0%, 100% { background-color: #f3ecdb; } 50% { background-color: #ecc4ad; } }
+
+/* ---------- units: die-cut counters ---------- */
+/* your pieces: a flat team-colour square, a cream inset with the insignia, a typed badge; the hard shadow is
+   the thickness of the cardboard */
+body[data-skin='field'] .unit { border-radius: 2px; padding: clamp(2px, 0.35vw, 4px); }
+body[data-skin='field'] .unit.blue { background: var(--blue); box-shadow: 2px 2px 0 var(--text); }
+body[data-skin='field'] .unit.red { background: var(--red); box-shadow: 2px 2px 0 var(--text); }
+body[data-skin='field'] .unit-face { border-radius: 1px; background: #f4efe2; box-shadow: inset 0 0 0 1px rgba(31, 35, 24, 0.45); }
+body[data-skin='field'] .rank-badge {
+  border-radius: 0;
+  font-family: var(--font-body);
+  font-weight: 700;
+  letter-spacing: 0;
+  background: var(--fm-card);
+  color: var(--text);
+  border: 1px solid var(--text);
+  box-shadow: 1px 1px 0 var(--text);
+}
+body[data-skin='field'] .unit.blue .rank-badge, body[data-skin='field'] .unit.red .rank-badge { color: var(--text); }
+body[data-skin='field'] .cell.selected .unit { transform: translate(-2px, -3px); box-shadow: 5px 6px 0 var(--text); }
+body[data-skin='field'] .cell:hover .unit.mine { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--text); }
+/* enemy backs: flat ink inside the team-colour die-cut edge, with a stencilled star outline */
+body[data-skin='field'] .unit.enemy.blue, body[data-skin='field'] .unit.enemy.red { box-shadow: 2px 2px 0 var(--text); }
+body[data-skin='field'] .unit.enemy.blue { background: var(--blue); }
+body[data-skin='field'] .unit.enemy.red { background: var(--red); }
+body[data-skin='field'] .unit.enemy::before { inset: clamp(2px, 0.35vw, 4px); border: 0; border-radius: 1px; background: #2a2e22; }
+body[data-skin='field'] .unit.enemy::after { content: none; }
+body[data-skin='field'] .emblem { position: relative; z-index: 1; width: 44%; opacity: 0.85; filter: none; }
+body[data-skin='field'] .emblem circle { stroke: var(--fm-paper); stroke-width: 2.5; stroke-dasharray: 10 3; }
+body[data-skin='field'] .emblem path { fill: none; stroke: var(--fm-paper); stroke-width: 2.5; stroke-linejoin: miter; stroke-dasharray: 9 2.5; }
+body[data-skin='field'] .unit.revealed { box-shadow: 2px 2px 0 var(--text), 0 0 0 1.5px var(--text); }
+
+/* ---------- setup tray ---------- */
+body[data-skin='field'] .piece-card { border: 1px solid var(--line); border-radius: 2px; background: var(--fm-card); color: var(--text); }
+body[data-skin='field'] .piece-card:hover { border-color: var(--text); }
+body[data-skin='field'] .piece-card.selected { background: rgba(210, 86, 31, 0.14); border-color: var(--fm-signal); box-shadow: inset 0 0 0 1px var(--fm-signal), 2px 2px 0 var(--text); }
+body[data-skin='field'] .piece-card .piece-image { border-radius: 1px; box-shadow: 0 0 0 1px rgba(31, 35, 24, 0.45); }
+body[data-skin='field'] .count { font-family: var(--font-body); font-weight: 700; color: var(--text); }
+
+/* ---------- saved layouts ---------- */
+body[data-skin='field'] .layout-row { border: 1px solid var(--line); border-radius: 2px; background: var(--fm-card); }
+body[data-skin='field'] .layout-row.is-default { border-color: var(--text); }
+body[data-skin='field'] .layout-star { color: var(--text); }
+body[data-skin='field'] .layout-more-btn[aria-expanded='true'] { background: var(--text); color: var(--fm-paper); border-color: var(--text); }
+body[data-skin='field'] .layout-menu { background: var(--panel); border: var(--fm-rule); border-top: 4px solid var(--text); border-radius: 2px; box-shadow: 4px 4px 0 var(--text); }
+body[data-skin='field'] .layout-menu button { border-radius: 0; color: var(--text); }
+body[data-skin='field'] .layout-menu button:hover, body[data-skin='field'] .layout-menu button:focus-visible { background: rgba(210, 86, 31, 0.14); }
+body[data-skin='field'] .layout-menu button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--text); }
+body[data-skin='field'] .layout-menu button.danger { color: var(--fm-alert); }
+body[data-skin='field'] .layout-count { color: var(--muted); font-family: var(--font-body); }
+body[data-skin='field'] .layout-choice { border: 1px solid var(--line); border-radius: 2px; }
+body[data-skin='field'] .layout-choice:has(input:checked) { border-color: var(--text); background: rgba(210, 86, 31, 0.12); }
+body[data-skin='field'] .account-dialog .layout-choice input { accent-color: var(--text); }
+
+/* ---------- casualties ---------- */
+body[data-skin='field'] .pip { border-radius: 1px; background: transparent; border: 1px solid var(--line); }
+body[data-skin='field'][data-color='blue'] .pip.down,
+body[data-skin='field'] .pips.team-red .pip.down { background: var(--red); border-color: var(--red); }
+body[data-skin='field'][data-color='red'] .pip.down,
+body[data-skin='field'] .pips.team-blue .pip.down { background: var(--blue); border-color: var(--blue); }
+body[data-skin='field'] .pip.down::after { color: var(--fm-paper); }
+body[data-skin='field'] .lost-item { border-radius: 1px; box-shadow: 0 0 0 1px var(--text); }
+
+/* ---------- who beats whom ---------- */
+body[data-skin='field'] .rank-focus { color: var(--muted); }
+body[data-skin='field'] .rank-focus b { color: var(--text); }
+body[data-skin='field'] .rank-focus .k-beats { color: var(--fm-ok-text); }
+body[data-skin='field'] .rank-focus .k-loses { color: var(--fm-alert); }
+body[data-skin='field'] .rank-focus .k-ties { color: var(--fm-warn-text); }
+body[data-skin='field'] .rank-row { border-radius: 0; background: transparent; border: 1px solid transparent; border-bottom: 1px dotted var(--line); }
+body[data-skin='field'] .rank-row img { border-radius: 1px; box-shadow: 0 0 0 1px rgba(31, 35, 24, 0.45); }
+body[data-skin='field'] .rank-row .rn small, body[data-skin='field'] .rank-row .rb { color: var(--muted); }
+body[data-skin='field'] .rank-chart.focused .rank-row { opacity: 0.45; }
+body[data-skin='field'] .rank-chart.focused .rank-row.focus { opacity: 1; background: rgba(210, 86, 31, 0.14); border-color: var(--fm-signal); }
+body[data-skin='field'] .rank-chart.focused .rank-row.prey { opacity: 1; background: rgba(63, 107, 42, 0.12); border-color: var(--ok); }
+body[data-skin='field'] .rank-chart.focused .rank-row.threat { opacity: 1; background: rgba(154, 52, 18, 0.1); border-color: var(--fm-alert); }
+
+/* ---------- leaderboard ---------- */
+body[data-skin='field'] .leaderboard table { font-family: var(--font-body); }
+body[data-skin='field'] .leaderboard th { color: var(--muted); border-bottom: var(--fm-rule); }
+body[data-skin='field'] .leaderboard td { border-bottom: 1px dotted var(--line); }
+body[data-skin='field'] .leaderboard td:first-child { font-family: var(--font-display); color: var(--muted); }
+body[data-skin='field'] .leaderboard tr.top1 td:first-child { color: #735700; }
+body[data-skin='field'] .leaderboard tr.top2 td:first-child { color: #55595e; }
+body[data-skin='field'] .leaderboard tr.top3 td:first-child { color: #8a4a1c; }
+body[data-skin='field'] .leaderboard td.pts { font-family: var(--font-body); font-weight: 700; color: var(--text); }
+body[data-skin='field'] .leaderboard tr.me td { background: rgba(210, 86, 31, 0.12); }
+body[data-skin='field'] .leaderboard tr.me td.who::after { border-radius: 0; background: var(--text); color: var(--fm-paper); }
+body[data-skin='field'] .leaderboard .empty { color: var(--muted); }
+
+/* ---------- log & chat: a typed field report ---------- */
+body[data-skin='field'] .log { font-family: var(--font-body); font-size: 0.8rem; gap: 0; }
+body[data-skin='field'] .log li { border-radius: 0; background: transparent; border-left: 3px solid var(--line); border-bottom: 1px dotted var(--line); color: var(--text); }
+body[data-skin='field'] .log li.won { background: rgba(63, 107, 42, 0.1); color: var(--text); }
+body[data-skin='field'] .log li.lost { background: rgba(154, 52, 18, 0.09); color: var(--text); }
+body[data-skin='field'] .log li.tie { background: rgba(179, 122, 18, 0.1); color: var(--text); }
+body[data-skin='field'] .log li.big { border-left-color: var(--text); color: var(--text); }
+body[data-skin='field'] .chat { font-family: var(--font-body); font-size: 0.82rem; }
+body[data-skin='field'] .chat strong.blue { color: var(--blue); }
+body[data-skin='field'] .chat strong.red { color: var(--red-hi); }
+body[data-skin='field'] .chat strong.spectator { color: var(--muted); }
+
+/* ---------- room panel, invitation ---------- */
+body[data-skin='field'] .member-row { border-radius: 0; background: transparent; border-bottom: 1px dotted var(--line); }
+body[data-skin='field'] .member-row .you-tag { background: var(--text); border-color: var(--text); color: var(--fm-paper); }
+body[data-skin='field'] .tag.role-blue { background: var(--blue); border-color: var(--blue); color: var(--fm-paper); }
+body[data-skin='field'] .tag.role-red { background: var(--red); border-color: var(--red); color: var(--fm-paper); }
+body[data-skin='field'] .tag.role-spectator { background: transparent; color: var(--text); }
+body[data-skin='field'] .invite-dialog .invite-text { color: var(--text); }
+
+/* ---------- battle feed ---------- */
+body[data-skin='field'] .battle-item { border-radius: 0; background: var(--fm-card); border: 1px solid var(--line); border-left: 4px solid var(--line); }
+body[data-skin='field'] .battle-item.out-won { border-left-color: var(--ok); }
+body[data-skin='field'] .battle-item.out-lost { border-left-color: var(--fm-alert); }
+body[data-skin='field'] .battle-item.out-tie { border-left-color: var(--warn); }
+body[data-skin='field'] .battle-item.out-neutral { border-left-color: var(--text); }
+body[data-skin='field'] .bf-piece .unit { box-shadow: 1px 1px 0 var(--text); }
+body[data-skin='field'] .bf-vs { color: var(--text); }
+body[data-skin='field'] .bf-out { color: var(--text); }
+body[data-skin='field'] .out-won .bf-out { color: var(--fm-ok-text); }
+body[data-skin='field'] .out-lost .bf-out { color: var(--fm-alert); }
+body[data-skin='field'] .out-tie .bf-out { color: var(--fm-warn-text); }
+body[data-skin='field'] .bf-at { font-family: var(--font-body); color: var(--muted); }
+
+/* ---------- toast & overlays ---------- */
+body[data-skin='field'] .toast { border-radius: 2px; background: var(--text); border: 0; color: var(--fm-paper); box-shadow: 4px 4px 0 var(--fm-signal); }
+body[data-skin='field'] .toast.error { color: var(--fm-paper); box-shadow: 4px 4px 0 var(--fm-alert); }
+/* title: a printed strip with ink rules, the title in a second ink slightly out of register */
+body[data-skin='field'] .overlay .title-card { background: var(--fm-paper); border-top: 3px solid var(--text); border-bottom: 3px solid var(--text); box-shadow: 0 6px 0 var(--fm-paper), 0 7px 0 var(--text), 0 -6px 0 var(--fm-paper), 0 -7px 0 var(--text); }
+body[data-skin='field'] .overlay .title-card.stay { animation-name: fieldStampIn; }
+body[data-skin='field'] .overlay .big { font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text); text-shadow: 4px 4px 0 rgba(210, 86, 31, 0.75); }
+body[data-skin='field'] .overlay .sub { font-family: var(--font-ui); font-weight: 700; color: var(--text); }
+body[data-skin='field'] .overlay .title-card.win .big { color: var(--text); text-shadow: 4px 4px 0 rgba(210, 86, 31, 0.75); }
+body[data-skin='field'] .overlay .title-card.lose .big { color: var(--fm-alert); text-shadow: 4px 4px 0 rgba(31, 35, 24, 0.85); }
+body[data-skin='field'] .overlay .title-card.draw .big { color: var(--text); text-shadow: none; }
+body[data-skin='field'] .overlay .hint-close { color: var(--muted); }
+@keyframes fieldStampIn {
+  0% { opacity: 0; transform: scale(1.18); }
+  60% { opacity: 1; transform: scale(0.98); }
+  100% { opacity: 1; transform: none; }
+}
+body[data-skin='field'] .float-text { text-shadow: none; padding: 1px 8px; background: var(--fm-card); border: 1.5px solid currentColor; box-shadow: 2px 2px 0 var(--text); font-family: var(--font-ui); }
+body[data-skin='field'] .float-text.won { color: var(--fm-ok-text); }
+body[data-skin='field'] .float-text.lost { color: var(--fm-alert); }
+body[data-skin='field'] .float-text.tie { color: var(--fm-warn-text); }
+
+/* ---------- dialogs ---------- */
+body[data-skin='field'] .rules { background: var(--panel); color: var(--text); border: 2px solid var(--text); border-top: 8px solid var(--text); border-radius: 2px; box-shadow: 8px 8px 0 rgba(31, 35, 24, 0.85); }
+body[data-skin='field'] .rules::backdrop { background: rgba(31, 35, 24, 0.5); backdrop-filter: none; }
+body[data-skin='field'] .rules h2, body[data-skin='field'] .rules h3 { color: var(--text); font-weight: 700; letter-spacing: 0.08em; }
+body[data-skin='field'] .rules h2 { font-family: var(--font-display); font-weight: 400; letter-spacing: 0.02em; border-bottom: var(--fm-rule); padding-bottom: 8px; }
+body[data-skin='field'] .rules th { color: var(--muted); border-bottom: var(--fm-rule); }
+body[data-skin='field'] .rules td { border-bottom: 1px dotted var(--line); }
+
+/* ---------- fullscreen battle mode ---------- */
+body[data-skin='field'].focus-mode .banner { border-left-width: 5px; }

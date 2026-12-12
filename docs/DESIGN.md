@@ -84,10 +84,78 @@ There's a mute toggle in the header, and the setting is remembered. Audio starts
   sidebar each row takes two lines: the name on its own line, the buttons below. Load and Save are disabled once you
   are Ready (the ⋯ menu still works).
 
+## Skins (v0.5)
+- **What a skin is.** A look for your own page only: `body[data-skin]` (mirrored on `<html>`, used there only for the
+  page background and colour scheme) plus that skin's block in `public/skins.css`. Nobody else sees it and it is never
+  sent to other players. **Command** (`command`, the default) is `style.css` unchanged; **Field Manual** (`field`) is the
+  printed redesign; **Keep** (`keep`, medieval) comes next.
+- **Choosing.** A **Skin** button in the header opens a small menu of the three skins with a check on the one you
+  wear (Enter, Space, the arrow keys, Home/End and Escape all work). The choice is applied at once, kept in
+  localStorage, and saved on your account when you are signed in (guests included). Signed out, it stays on this
+  device and is carried into your account the next time you sign in; otherwise the account's saved skin wins on
+  sign-in. If saving fails, a toast says "Couldn't save your skin; it's kept on this device."
+- **No flash.** `skins.js` is the first thing in `<body>`, so the last skin used on this device is on before the
+  page is drawn. A skin's Google Fonts load only when it is equipped. `<meta name="theme-color">` follows the skin.
+- **Every skin keeps** the board geometry, readable rank badges, blue/red team identity (team colours for team
+  things only), visible focus rings, text contrast of at least 4.5:1 and reduced motion.
+- **Effects.** `fx.js` reads optional `--fx-*` custom properties (sparks, impact, team dust, confetti, the
+  challenge flash, the shatter filter). Command sets none, so its effects are unchanged.
+
+### Field Manual
+A printed cardboard-wargame sheet and field manual, chosen to avoid the look of generated UIs (gradients, glows,
+glass, rounded icon cards, Inter).
+- **Inks.** Cream paper `#efe7d4` with a faint printed grid, olive-black ink `#1f2318`, team spot inks navy `#26457a`
+  and brick `#a3392b` (`#963322` for brick text), and one signal orange `#d2561f` for selection, the last move and
+  attack targets (never for text). No gradients, glows, blur or `backdrop-filter`: the only gradient functions are
+  hard-stop patterns (grid, hatching, crosshairs).
+- **Type.** Archivo Black for the title and big announcements, Archivo Narrow (uppercase) for labels and buttons,
+  Courier Prime for reading text, the log, chat, clocks and numbers, like a typed field report.
+- **Shapes.** 2px corners, 1.5–2px ink rules, hard offset shadows (the cardboard edge, or a second ink slightly
+  out of register). Primary buttons are solid ink with an orange offset; danger buttons carry a caution hatch.
+- **Board.** A map sheet: kraft grid lines between paper squares, home rows hatched in each team's ink (your setup
+  rows in ink), a dash-dot front line labelled `PL` in the row margin like a phase line, and registration marks in
+  place of the brass corner brackets. Your turn prints the frame in your team's ink with a hard offset, without a
+  pulse.
+- **Counters.** Your pieces are die-cut counters: a flat team-colour square, a cream inset with the insignia, a
+  typed rank badge, and a hard shadow for the thickness of the board. Enemy backs are flat ink inside the team's
+  edge with a stencilled (broken-stroke) star outline. A selected counter lifts by lengthening its shadow.
+- **Chrome.** The running clock is printed in reverse (paper on ink); toasts are ink slips; game titles are a paper
+  strip between double rules with the word in a second ink.
+
+### Field Manual: references
+Takeaways from a short research pass (December 2026); nothing is copied from any game's art or trade dress.
+- Wargame counters are small square die-cut card with a unit-type symbol box in the middle and the factors in bold
+  along the bottom edge; the symbol should be as large as possible
+  ([Hollandspiele, "Five eighths"](https://hollandspiele.com/blogs/hollandazed-thoughts-ideas-and-miscellany/five-eighths),
+  [Wikipedia: Counter (board wargames)](https://en.wikipedia.org/wiki/Counter_(board_wargames))). Here: the insignia
+  fills the inset and the badge sits on the bottom edge.
+- Counters keep art and text about 1.2 mm inside the cut line, because the cut drifts (Hollandspiele). Here: the
+  team-colour edge around the cream inset.
+- Counter symbols derive from NATO map symbols (APP-6), a framed box per unit type
+  ([History of War: NATO map symbols](https://www.historyofwar.org/articles/concepts_natomap.html)). Here: the
+  enemy back is a framed ink box with a single symbol.
+- Two-colour (Risograph) printing always drifts out of register by a millimetre or so, so designs should still read
+  when a layer shifts, and multi-colour type is the main risk
+  ([CCS Imaging Center: registration and trapping](https://campus.collegeforcreativestudies.edu/imaging-center/2021/06/22/registration-trapping/)).
+  Here: the second ink is only ever an offset shadow; reading text is one ink.
+- Halftone and hatching give tone without a third ink
+  ([Risograph design reference](https://chrislemke.github.io/website_designs/examples/Risograph.html)). Here:
+  hatching made with hard-stop CSS patterns stands in for tints.
+- Typewriter-era manuals faked typeset conventions within a monospaced face
+  ([Spencer, "Typography", Military Review](https://webarchive.library.unt.edu/web/20121006200521/http://usacac.army.mil/CAC2/MilitaryReview/SpencerTypography.pdf)).
+  Here: Courier Prime for the report-like text, with rules and capitals for structure.
+- Stencil letters are cut from a sheet, so their strokes are broken by bridges
+  ([Kindel, "Recollecting stencil letters"](https://typography.network/wp-content/uploads/2022/12/Kindel_TypPp_5_Recollecting-stencil-letters.pdf)).
+  Here: the enemy star is drawn with a broken stroke.
+- Map graphics name control lines such as phase lines ("PL") and draw boundaries as dash-dot lines
+  ([FM 101-5-1, Operational terms and graphics](https://www.globalsecurity.org/military/library/policy/army/fm/101-5-1/index.html)).
+  Here: the front line.
+
 ## Code
 - `public/sound.js`: a small synth with `Sound.play(name)` and mute handling.
 - `public/fx.js`: FLIP move animation, ghost tiles for eliminated pieces, a particle canvas (sparks, dust,
   confetti), floating text and the title overlays.
+- `public/skins.js` and `public/skins.css`: the Skin menu, `Skins.apply` / `Skins.fromUser`, and one CSS block per skin.
 - `public/account.js`: the sign-in card, header account controls and Add password. The layouts panel is in `client.js`.
 - `client.js` takes a snapshot of the board before each update and works out what happened (move, challenge,
   phase change, turn change), then calls FX and Sound. It needs no server changes.
