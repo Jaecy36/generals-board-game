@@ -50,6 +50,15 @@ let layoutFocus = null; // {id, role} of a panel button to focus after the next 
 let layoutsKey = ''; // what the panel last showed, so unrelated updates don't rebuild it (and steal focus)
 let layoutLoadAt = 0; // when Load was clicked: the board change that follows plays the shuffle sound
 let savePrefill = ''; // the name the save dialog filled in for the layout picked to replace
+// rooms, spectators and quick match
+let tcOptions = []; // [{id, label}] from the server
+let queueing = null; // {tc, startedAt} while the server holds us in the quick-match queue
+let queueWanted = null; // time control to queue for again after a dropped connection
+let queuePending = false; // Find a match clicked, the server has not answered yet
+let spectatorFlip = false; // spectators see the board from blue's side unless they flip it (local only)
+let roomKey = ''; // what the room list last showed, so unrelated updates don't rebuild it (and steal focus)
+let inviteAnswered = false; // Accept/Decline clicked: don't reopen the dialog before the server's answer
+const seenFull = new Set(); // codes of rooms seen with both seats taken: their open seat is used up
 
 // ---------- sound toggle ----------
 
@@ -73,12 +82,13 @@ function lobbyStatus(text) {
   $('lobbyStatus').textContent = text;
 }
 
-// Create and Join need an identity: the server refuses them otherwise.
+// Quick match, Create and Join need an identity: the server refuses them otherwise.
 function syncLobbyLock() {
   const signedIn = Boolean(Account.user);
   $('createBtn').disabled = !signedIn;
   $('joinBtn').disabled = !signedIn;
   $('lockHint').classList.toggle('hidden', signedIn);
+  renderQueue();
 }
 
 function needSignIn() {
@@ -89,25 +99,33 @@ function needSignIn() {
 const gameInUrl = () => (new URLSearchParams(location.search).get('game') || '').trim().toUpperCase();
 
 function returnToLobby() {
-  const code = state && state.code; // kept in the box so you can rejoin after signing back in
+  // kept in the box so you can rejoin after signing back in (a quick match can't be opened by code)
+  const code = state && state.kind !== 'quick' && state.code;
   state = null;
   selectedTray = null;
   selectedSquare = null;
   pendingJoin = null;
+  spectatorFlip = false;
+  roomKey = '';
+  inviteAnswered = false;
   const url = new URL(location.href);
   url.searchParams.delete('game');
   history.replaceState(null, '', url);
   delete document.body.dataset.color;
+  delete document.body.dataset.role;
   document.title = 'Generals Online';
   $('game').classList.add('hidden');
   $('lobby').classList.remove('hidden');
   lobbyStatus('');
   if (code) $('codeInput').value = code;
+  if ($('inviteDialog').open) $('inviteDialog').close();
   renderLayouts(); // hides the panel and closes the save dialog
 }
 
 function onAccountChange(user) {
   if (!user && state) returnToLobby();
+  setQueue(null); // signing out (or in as someone else) leaves the queue; the server drops it with the old socket
+  queueWanted = null;
   resetLayouts(); // the new socket gets the new user's list on connect
   lobbyStatus('');
   syncLobbyLock();
@@ -125,26 +143,97 @@ const accountReady = Account.init(onAccountChange, { notify: (text, kind) => toa
 
 // Time controls come from the server so the lobby always matches what it supports.
 fetch('/api/time-controls').then((r) => r.json()).then(({ default: def, options }) => {
-  const saved = localStorage.getItem('generals:tc');
-  for (const o of options) $('tcSelect').append(new Option(o.label, o.id));
-  $('tcSelect').value = options.some((o) => o.id === saved) ? saved : def;
+  tcOptions = options;
+  for (const [select, key] of [['tcSelect', 'generals:tc'], ['qmTc', 'generals:qmTc']]) {
+    const saved = localStorage.getItem(key);
+    for (const o of options) $(select).append(new Option(o.label, o.id));
+    $(select).value = options.some((o) => o.id === saved) ? saved : def;
+  }
+  renderQueue();
 }).catch(() => {});
 $('tcSelect').addEventListener('change', () => localStorage.setItem('generals:tc', $('tcSelect').value));
+$('qmTc').addEventListener('change', () => localStorage.setItem('generals:qmTc', $('qmTc').value));
+
+// "Standard · 10 min + 5 s" -> "Standard"
+const tcShort = (id) => {
+  const o = tcOptions.find((x) => x.id === id);
+  return o ? o.label.split(' · ')[0] : id;
+};
+// The room's state carries the time control's label; the queue wants its id.
+const tcIdOf = (labelText) => (tcOptions.find((o) => o.label === labelText) || {}).id || $('qmTc').value;
 
 $('createBtn').addEventListener('click', () => {
   if (!Account.user) return needSignIn();
-  lobbyStatus('Creating game…');
+  lobbyStatus('Creating room…');
   socket.emit('create', { timeControl: $('tcSelect').value });
 });
 
 function joinCode(code) {
   code = String(code || '').trim().toUpperCase();
-  if (!code) return lobbyStatus('Type the game code your friend sent you.');
+  if (!code) return lobbyStatus('Type the room code your friend sent you.');
   if (!Account.user) return needSignIn();
   pendingJoin = code;
   lobbyStatus(`Joining ${code}…`);
-  socket.emit('join', { code });
+  socket.emit('join', { code, watch: $('watchBox').checked });
 }
+
+// ---------- quick match ----------
+// The server keeps the waiting list; it answers `queue {waiting, tc, since}`. A match arrives as `joined`
+// and `state` like any room. A dropped connection drops the place in the queue, so it is asked for again.
+
+function setQueue(q) {
+  queueing = q;
+  queuePending = false;
+  renderQueue();
+}
+
+function renderQueue() {
+  const btn = $('qmBtn');
+  const waiting = Boolean(queueing);
+  btn.textContent = waiting ? 'Cancel' : 'Find a match';
+  btn.classList.toggle('primary', !waiting);
+  btn.classList.toggle('ghost', waiting);
+  btn.disabled = !Account.user || queuePending;
+  $('qmTc').disabled = waiting || queuePending;
+  const status = $('qmStatus');
+  let text = '';
+  if (waiting) {
+    const secs = Math.floor((Date.now() - queueing.startedAt) / 1000);
+    text = `Looking for an opponent… ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} (${tcShort(queueing.tc)})`;
+  } else if (queuePending) {
+    text = 'Joining the queue…';
+  }
+  if (status.textContent !== text) status.textContent = text;
+}
+
+function findMatch(timeControl) {
+  if (!Account.user) return needSignIn();
+  queuePending = true;
+  queueWanted = timeControl;
+  renderQueue();
+  socket.emit('queue:join', { timeControl });
+}
+
+$('qmBtn').addEventListener('click', () => {
+  if (queueing) {
+    queueWanted = null;
+    setQueue(null);
+    socket.emit('queue:leave');
+    return;
+  }
+  lobbyStatus('');
+  findMatch($('qmTc').value);
+});
+
+socket.on('queue', ({ waiting, tc } = {}) => {
+  if (waiting) {
+    queueWanted = tc;
+    setQueue({ tc, startedAt: Date.now() });
+  } else {
+    queueWanted = null;
+    setQueue(null);
+  }
+});
 
 // Takes back a seat this user already holds; if they have none there, the server answers `invited`.
 function rejoin(code) {
@@ -167,6 +256,7 @@ socket.on('connect', async () => {
     return;
   }
   if (state) return rejoin(state.code); // reconnecting after a dropped connection
+  if (queueWanted) return findMatch(queueWanted); // the old socket's place in the queue went with it
   if (gameInUrl()) rejoin(gameInUrl());
 });
 
@@ -183,21 +273,42 @@ socket.on('signedOut', (message) => {
   socket.connect();
 });
 
-socket.on('joined', ({ code, color }) => {
+// The role (seat colour or spectator) is not taken from here: it changes without a new `joined` (leaving the
+// table, an accepted invitation, Take a seat), so every `state` sets it.
+socket.on('joined', ({ code }) => {
   pendingJoin = null;
+  queueWanted = null; // a quick match (or any room) ends the search
+  setQueue(null);
   lobbyStatus('');
+  if (!state || state.code !== code) {
+    spectatorFlip = false;
+    roomKey = '';
+  }
   const url = new URL(location.href);
   url.searchParams.set('game', code);
   history.replaceState(null, '', url);
   $('lobby').classList.add('hidden');
   $('game').classList.remove('hidden');
   $('codeLabel').textContent = code;
-  document.body.dataset.color = color;
+});
+
+// Out of the room (Leave room, Find new match, Lobby): back to the lobby.
+socket.on('left', () => {
+  if (state) returnToLobby();
+});
+
+socket.on('notice', (text) => {
+  Sound.play('alert');
+  toast(String(text), '', 3500);
 });
 
 socket.on('problem', (message) => {
   Sound.play('error');
   layoutLoadAt = 0; // a refused Load must not make the next placement play the shuffle sound
+  if (queuePending) {
+    queueWanted = null;
+    setQueue(null);
+  }
   if (pendingJoin && state) returnToLobby(); // rejoining failed: that game is gone
   if (pendingJoin || !state) lobbyStatus(message);
   else toast(message, 'error');
@@ -205,6 +316,7 @@ socket.on('problem', (message) => {
 });
 
 socket.on('disconnect', (reason) => {
+  if (queueing) setQueue(null); // the server dropped us from the queue; `connect` asks again
   if (!state) return;
   // The server only closes a playing socket itself when the same user opened this game somewhere else.
   if (reason === 'io server disconnect') showBanner('This game was opened in another tab. Reload this page to play here.', 'warn');
@@ -221,7 +333,31 @@ $('copyLinkBtn').addEventListener('click', async () => {
   }
 });
 
-$('leaveBtn').addEventListener('click', () => { location.href = location.pathname; });
+// ---------- room controls: leave, sit, flip, invitations ----------
+
+$('leaveTableBtn').addEventListener('click', () => socket.emit('leaveTable'));
+$('leaveRoomBtn').addEventListener('click', () => socket.emit('leaveRoom'));
+$('findMatchBtn').addEventListener('click', () => { if (state) findMatch(tcIdOf(state.timeControl)); }); // the server takes us out of the room first
+$('sitBtn').addEventListener('click', () => socket.emit('sit'));
+$('flipBtn').addEventListener('click', () => {
+  if (!state) return;
+  spectatorFlip = !spectatorFlip;
+  Sound.play('select');
+  render();
+});
+
+function answerInvite(accept) {
+  inviteAnswered = true;
+  if ($('inviteDialog').open) $('inviteDialog').close();
+  socket.emit('inviteAnswer', { accept });
+}
+$('inviteAccept').addEventListener('click', () => answerInvite(true));
+$('inviteDecline').addEventListener('click', () => answerInvite(false));
+// Escape means Decline: the dialog would otherwise reopen at the next update.
+$('inviteDialog').addEventListener('cancel', (e) => {
+  e.preventDefault();
+  answerInvite(false);
+});
 $('rulesBtn').addEventListener('click', () => $('rulesDialog').showModal());
 
 // ---------- leaderboard ----------
@@ -403,7 +539,7 @@ function resetLayouts() {
 
 // Where the player stands in setup, as far as the panel cares.
 function layoutStatus() {
-  const show = Boolean(state && state.phase === 'setup' && Account.user && layouts);
+  const show = Boolean(state && state.you && state.phase === 'setup' && Account.user && layouts);
   const ready = show && Boolean(state.ready[state.you]);
   const placed = show && state.units.every((u) => !mine(u) || u.pos);
   return { show, ready, placed, canSave: show && !ready && placed };
@@ -628,30 +764,75 @@ $('saveLayoutCancel').addEventListener('click', () => $('saveLayoutDialog').clos
 const sameMove = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 socket.on('state', (next) => {
-  const prev = state;
+  const prev = state && state.code === next.code ? state : null;
   const before = prev ? FX.snapshot($('board')) : null;
   state = next;
   receivedAt = performance.now();
+  if (prev && prev.role !== state.role) {
+    // Left the table, or sat down: nothing held or selected belongs to the new role.
+    selectedTray = null;
+    selectedSquare = null;
+    layoutMenu = null;
+  }
   if (state.phase !== 'setup') selectedTray = null;
   if (state.phase === 'over') selectedSquare = null;
+  if (!state.invite || !state.invite.from) inviteAnswered = false;
+  if (state.seats.blue && state.seats.red) seenFull.add(state.code);
+  if (state.you) document.body.dataset.color = state.you;
+  else delete document.body.dataset.color; // spectators: no team colour for the page
+  document.body.dataset.role = state.role;
+  $('codeLabel').textContent = state.code;
   render();
   react(prev, before);
 });
 
+const seatsKey = (s) => G2.map((c) => (s.seats[c] ? s.seats[c].name : '')).join('|');
+
+// Someone sat down or got up: the board was reset, so no move FX, just say who.
+function announceSeats(prev) {
+  for (const c of G2) {
+    const was = prev.seats[c] && prev.seats[c].name;
+    const now = state.seats[c] && state.seats[c].name;
+    if (was === now) continue;
+    if (now) {
+      Sound.play('alert');
+      toast(state.you ? `${now} joined` : `${now} sat down as ${cap(c)}`);
+    } else if (was && c !== state.you) {
+      toast(`${was} left the table`);
+    }
+  }
+}
+
+// Your own role changed (left the table, invitation accepted, took a seat).
+function announceRole() {
+  FX.clearTitle();
+  if (state.you) {
+    Sound.play('alert');
+    toast(`You're playing as ${cap(state.you)}`);
+  } else {
+    toast("You're watching now");
+  }
+}
+
 function react(prev, before) {
   if (!prev) return;
-  const me = state.you;
+  if (prev.role !== state.role) return announceRole();
+  if (seatsKey(prev) !== seatsKey(state)) return announceSeats(prev);
+  const me = state.you; // null for spectators: no "your turn", no won/lost, no Victory/Defeat
   const newMove = state.lastMove && !sameMove(state.lastMove, prev.lastMove) && state.phase !== 'setup' ? state.lastMove : null;
   const startedBattle = prev.phase === 'setup' && state.phase === 'playing';
   const newGame = prev.phase === 'over' && state.phase === 'setup';
-  const placedBefore = prev.units.filter((u) => u.color === me && u.pos).length;
-  const placedNow = state.units.filter((u) => u.color === me && u.pos).length;
+  const placedBefore = me ? prev.units.filter((u) => u.color === me && u.pos).length : 0;
+  const placedNow = me ? state.units.filter((u) => u.color === me && u.pos).length : 0;
   const setupBurst = state.phase === 'setup' && Math.abs(placedNow - placedBefore) > 1;
 
   FX.animateBoard($('board'), newGame ? null : before, { move: newMove, you: me, setupBurst: setupBurst || startedBattle });
 
+  // invitation to take a seat
+  if (state.invite && state.invite.from && !(prev.invite && prev.invite.from)) Sound.play('alert');
+
   // setup sounds
-  if (state.phase === 'setup' && !newGame) {
+  if (me && state.phase === 'setup' && !newGame) {
     const changed = placedNow !== placedBefore || movedInSetup(prev);
     const loaded = changed && layoutJustLoaded();
     if (setupBurst || loaded) Sound.play('shuffle');
@@ -660,16 +841,18 @@ function react(prev, before) {
   }
   if (newGame) {
     Sound.play('shuffle');
-    FX.title('Rematch', 'Set up your army', '');
+    FX.title('Rematch', me ? 'Set up your army' : 'The commanders are deploying', '');
   }
 
   // moves and challenges
   if (newMove) {
     if (newMove.challenge) {
       Sound.play('clash', 0.2);
-      const mine = newMove.color === me;
-      const res = newMove.challenge === 'both' ? 'tie' : (newMove.challenge === 'attacker') === mine ? 'won' : 'lost';
-      Sound.play(res, 0.55);
+      if (me) {
+        const mine = newMove.color === me;
+        const res = newMove.challenge === 'both' ? 'tie' : (newMove.challenge === 'attacker') === mine ? 'won' : 'lost';
+        Sound.play(res, 0.55);
+      }
     } else {
       Sound.play('move');
     }
@@ -678,8 +861,8 @@ function react(prev, before) {
   if (startedBattle) {
     Sound.play('start');
     FX.title('Battle begins', `${nameOf(state.firstTurn)} moves first`);
-    if (state.turn === me) Sound.play('turn', 1.6);
-  } else if (state.phase === 'playing' && prev.phase === 'playing' && prev.turn !== state.turn && state.turn === me) {
+    if (me && state.turn === me) Sound.play('turn', 1.6);
+  } else if (me && state.phase === 'playing' && prev.phase === 'playing' && prev.turn !== state.turn && state.turn === me) {
     Sound.play('turn', newMove && newMove.challenge ? 1.1 : 0.45);
     toast('Your turn');
   }
@@ -687,13 +870,18 @@ function react(prev, before) {
   // game over
   if (prev.phase !== 'over' && state.phase === 'over') {
     const delay = newMove && newMove.challenge ? 900 : 300;
+    const code = state.code;
     setTimeout(() => {
-      if (!state) return; // signed out and back in the lobby meanwhile
+      if (!state || state.code !== code) return; // back in the lobby (or another room) meanwhile
       const why = reasonText();
       if (state.winner === 'draw') {
         Sound.play('draw');
         FX.title('Draw', why, 'draw', true);
-      } else if (state.winner === me) {
+      } else if (!state.you) {
+        // spectators: who won, with a neutral sound
+        Sound.play('draw');
+        FX.title(`${cap(state.winner)} wins`, `${nameOf(state.winner)} · ${why}`, 'draw', true);
+      } else if (state.winner === state.you) {
         Sound.play('victory');
         FX.title('Victory', why, 'win', true);
         FX.confetti([...FX.TEAM_COLORS[me], '#f0c76a', '#ffe39a', '#ffffff']);
@@ -705,14 +893,12 @@ function react(prev, before) {
   }
 
   // alerts
-  const opp = enemy();
-  if (state.drawOffer === opp && prev.drawOffer !== opp) Sound.play('alert');
-  if (threatened() && !threatened(prev)) Sound.play('alert', 0.5);
-  if (state.chat.length > prev.chat.length && state.chat[state.chat.length - 1].color !== me) Sound.play('chat');
-  if (state.seats[opp] && !prev.seats[opp]) {
-    Sound.play('alert');
-    toast(`${state.seats[opp].name} joined`);
+  if (me) {
+    const opp = enemy();
+    if (state.drawOffer === opp && prev.drawOffer !== opp) Sound.play('alert');
+    if (threatened() && !threatened(prev)) Sound.play('alert', 0.5);
   }
+  if (state.chat.length > prev.chat.length && !isMe(state.chat[state.chat.length - 1].name)) Sound.play('chat');
 }
 
 function movedInSetup(prev) {
@@ -721,6 +907,7 @@ function movedInSetup(prev) {
 }
 
 function reasonText() {
+  if (!state.you) return watchReasonText();
   const loserIsMe = state.winner !== 'draw' && state.winner !== state.you;
   return {
     flag_captured: loserIsMe ? 'Your Flag was captured' : 'The enemy Flag was captured',
@@ -733,11 +920,36 @@ function reasonText() {
   }[state.reason] || '';
 }
 
+// The same reasons, told from no one's side.
+function watchReasonText() {
+  const w = state.winner === 'draw' ? null : state.winner;
+  const loser = w ? nameOf(w === 'blue' ? 'red' : 'blue') : '';
+  return {
+    flag_captured: `${loser}'s Flag was captured`,
+    flag_reached: w ? `${nameOf(w)}'s Flag reached the far side` : '',
+    resigned: `${loser} resigned`,
+    no_moves: 'No legal moves left',
+    no_progress: '50 moves each without a challenge',
+    agreed: 'Agreed by both commanders',
+    timeout: `${loser} ran out of time`
+  }[state.reason] || '';
+}
+
+const G2 = ['blue', 'red'];
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const unitAt = (r, c, s = state) => s.units.find((u) => u.pos && u.pos[0] === r && u.pos[1] === c);
-const mine = (u) => u && u.color === state.you;
-const nameOf = (color) => (state.seats[color] && state.seats[color].name) || color[0].toUpperCase() + color.slice(1);
-const enemy = () => (state.you === 'blue' ? 'red' : 'blue');
-const threatened = (s = state) => s.phase === 'playing' && s.units.some((u) => u.color !== s.you && u.pos && u.pos[0] === BACK_ROW[u.color]);
+const mine = (u) => Boolean(u && state.you && u.color === state.you);
+const nameOf = (color) => (state.seats[color] && state.seats[color].name) || cap(color);
+const enemy = () => (state.you === 'blue' ? 'red' : 'blue'); // only meaningful for players
+const threatened = (s = state) => Boolean(s.you) && s.phase === 'playing' && s.units.some((u) => u.color !== s.you && u.pos && u.pos[0] === BACK_ROW[u.color]);
+const myName = () => (Account.user ? Account.user.username.toLowerCase() : null);
+const isMe = (name) => Boolean(myName()) && String(name || '').toLowerCase() === myName();
+// Take a seat is offered for an empty table, or for the open seat (never seen used in this room).
+function canSit() {
+  if (!state || state.role !== 'spectator' || state.kind !== 'private') return false;
+  const free = G2.filter((c) => !state.seats[c]).length;
+  return free === 2 || (free === 1 && !seenFull.has(state.code));
+}
 
 function resultText() {
   if (!state.winner) return '';
@@ -752,14 +964,18 @@ function render() {
   renderBanner();
   renderBoard();
   renderSide();
+  renderRoomControls();
+  renderRoom();
+  renderInvite();
   renderLog();
   renderChat();
   renderRankFocus();
   renderLayouts();
   tick();
-  const myTurn = state.phase === 'playing' && state.turn === state.you;
+  const myTurn = Boolean(state.you) && state.phase === 'playing' && state.turn === state.you;
   $('boardWrapper').classList.toggle('my-turn', myTurn);
-  $('boardWrapper').classList.toggle('lost', state.phase === 'over' && state.winner !== 'draw' && state.winner !== state.you);
+  $('boardWrapper').classList.toggle('lost', Boolean(state.you) && state.phase === 'over' && state.winner !== 'draw' && state.winner !== state.you);
+  $('copyLinkBtn').classList.toggle('hidden', state.kind === 'quick'); // nobody else can open a quick match
   document.title = myTurn ? '● Your turn · Generals Online' : 'Generals Online';
 }
 
@@ -772,6 +988,11 @@ function renderPlayers() {
     box.append(el('span', `dot ${seat && seat.online ? 'on' : ''}`), el('span', 'pname', seat ? seat.name : 'Waiting…'));
     if (color === state.you) box.append(el('span', 'you-tag', 'you'));
     if (state.phase === 'setup' && seat) box.append(el('span', `tag ${state.ready[color] ? 'ready' : ''}`, state.ready[color] ? 'ready' : 'deploying'));
+    if (state.phase === 'setup' && seat && state.placed && !state.ready[color]) {
+      const n = el('span', 'tag placed-tag', `${state.placed[color]}/21`);
+      n.title = `${state.placed[color]} of 21 pieces placed`;
+      box.append(n);
+    }
     box.classList.toggle('active', state.phase === 'playing' && state.turn === color);
   }
   $('scoreLabel').textContent = `${state.score.blue} – ${state.score.red}`;
@@ -785,8 +1006,16 @@ function showBanner(text, kind = '') {
 }
 
 function renderBanner() {
+  if (!state.you) return renderWatchBanner();
   const opp = enemy();
-  if (!state.seats[opp]) return showBanner('Waiting for your friend. Click "Copy invite link" and send it to them. You can deploy your army meanwhile.', 'info');
+  if (state.invite && state.invite.to) return showBanner(`Waiting for ${state.invite.to} to answer…`, 'wait');
+  if (!state.seats[opp]) {
+    if (state.kind === 'quick') return showBanner('Your opponent left the room. Click "Find new match" to play someone else.', 'warn');
+    if (state.members.some((m) => m.role === 'spectator' && m.online)) {
+      return showBanner('The other seat is free. Invite someone watching from "In this room", or send the invite link to a friend.', 'info');
+    }
+    return showBanner('Waiting for your friend. Click "Copy invite link" and send it to them. You can deploy your army meanwhile.', 'info');
+  }
   if (!state.seats[opp].online && state.phase !== 'over') {
     return showBanner(`${nameOf(opp)} disconnected. The game is saved; they can rejoin with the same link.`, 'warn');
   }
@@ -810,6 +1039,32 @@ function renderBanner() {
       : `Your move${quietNote}.`, threatened() ? 'warn' : 'turn');
   }
   return showBanner(`${nameOf(opp)} is thinking…${quietNote}`, 'wait');
+}
+
+// What spectators read above the board: who is playing and what is going on, from no one's side.
+function renderWatchBanner() {
+  const b = state.seats.blue;
+  const r = state.seats.red;
+  if (state.invite && state.invite.from) return showBanner(`${state.invite.from} invites you to play.`, 'info');
+  if (!b && !r) return showBanner(canSit() ? 'Waiting for players… The table is empty: click "Take a seat" to play.' : 'Waiting for players…', 'wait');
+  if (!b || !r) {
+    const seated = (b || r).name;
+    return showBanner(canSit() ? `Waiting for players… ${seated} is at the table. Click "Take a seat" to play them.` : `Waiting for players… ${seated} is at the table.`, 'wait');
+  }
+  if (state.phase === 'over') {
+    const why = reasonText();
+    return showBanner(`${resultText()}${why ? ` ${why}.` : ''} All pieces are revealed.`, 'info');
+  }
+  const vs = `You're watching ${b.name} vs ${r.name}.`;
+  const away = G2.find((c) => !state.seats[c].online);
+  if (away) return showBanner(`${vs} ${nameOf(away)} disconnected; they can rejoin with the same link.`, 'warn');
+  if (state.phase === 'setup') {
+    const ready = G2.filter((c) => state.ready[c]);
+    const note = ready.length === 1 ? `${nameOf(ready[0])} is ready.` : 'Both armies are deploying.';
+    return showBanner(`${vs} ${note}`, 'wait');
+  }
+  if (state.drawOffer) return showBanner(`${vs} ${nameOf(state.drawOffer)} offers a draw.`, 'wait');
+  return showBanner(`${vs} ${nameOf(state.turn)} to move.`, 'wait');
 }
 
 function legalTargets(from) {
@@ -837,12 +1092,15 @@ function renderLabels(flip) {
 function renderBoard() {
   const board = $('board');
   board.innerHTML = '';
-  const flip = state.you === 'blue'; // your own rows are always at the bottom
+  // your own rows are always at the bottom; spectators see blue's side unless they flip the board
+  const side = state.you || (spectatorFlip ? 'red' : 'blue');
+  const flip = side === 'blue';
   renderLabels(flip);
-  const setup = state.phase === 'setup' && !state.ready[state.you];
-  const targets = state.phase === 'playing' && state.turn === state.you ? legalTargets(selectedSquare) : [];
+  const me = state.you;
+  const setup = Boolean(me) && state.phase === 'setup' && !state.ready[me];
+  const targets = me && state.phase === 'playing' && state.turn === me ? legalTargets(selectedSquare) : [];
   const last = state.phase !== 'setup' ? state.lastMove : null;
-  const myBack = BACK_ROW[enemy()];
+  const myBack = me ? BACK_ROW[enemy()] : null;
   const threat = threatened();
 
   for (let dr = 0; dr < ROWS; dr++) {
@@ -854,7 +1112,7 @@ function renderBoard() {
       cell.dataset.r = r;
       cell.dataset.c = c;
       cell.setAttribute('aria-label', `${COL_NAMES[c]}${r + 1}`);
-      if (state.phase === 'setup' && SETUP_ROWS[state.you].includes(r)) cell.classList.add('zone');
+      if (me && state.phase === 'setup' && SETUP_ROWS[me].includes(r)) cell.classList.add('zone');
       else if (SETUP_ROWS.blue.includes(r)) cell.classList.add('home-blue');
       else if (SETUP_ROWS.red.includes(r)) cell.classList.add('home-red');
       if (dr === 4) cell.classList.add('front');
@@ -863,7 +1121,7 @@ function renderBoard() {
       if (selectedSquare && selectedSquare[0] === r && selectedSquare[1] === c) cell.classList.add('selected');
       const t = targets.find((x) => x.r === r && x.c === c);
       if (t) cell.classList.add(t.attack ? 'attackable' : 'movable');
-      if (setup && (selectedTray || selectedSquare) && SETUP_ROWS[state.you].includes(r)) cell.classList.add('placeable');
+      if (setup && (selectedTray || selectedSquare) && SETUP_ROWS[me].includes(r)) cell.classList.add('placeable');
       if (threat && r === myBack) cell.classList.add('threat');
 
       const u = unitAt(r, c);
@@ -898,15 +1156,15 @@ function renderUnit(u) {
     wrap.title = PIECES[u.type].label;
     if (!mine(u)) wrap.classList.add('revealed');
   } else {
-    wrap.classList.add('enemy');
+    wrap.classList.add('enemy'); // a tile back: an enemy piece, or (for spectators) any piece in battle
     wrap.innerHTML = EMBLEM;
-    wrap.title = 'Unknown enemy piece';
+    wrap.title = state.you ? 'Unknown enemy piece' : `Hidden ${u.color} piece`;
   }
   return wrap;
 }
 
 function onCell(r, c) {
-  if (!state) return;
+  if (!state || !state.you) return; // spectators only watch
   const u = unitAt(r, c);
 
   if (state.phase === 'setup') {
@@ -959,13 +1217,20 @@ function onCell(r, c) {
 
 function renderSide() {
   const setup = state.phase === 'setup';
-  const ready = state.ready[state.you];
-  $('setupPanel').classList.toggle('hidden', !setup);
+  const watching = !state.you;
+  const ready = !watching && state.ready[state.you];
+  $('setupPanel').classList.toggle('hidden', !setup || watching);
   $('lossPanel').classList.toggle('hidden', setup);
-  $('setupControls').classList.toggle('hidden', !setup);
-  $('playControls').classList.toggle('hidden', state.phase !== 'playing');
-  $('overControls').classList.toggle('hidden', state.phase !== 'over');
+  $('setupControls').classList.toggle('hidden', !setup || watching);
+  $('playControls').classList.toggle('hidden', state.phase !== 'playing' || watching);
+  $('overControls').classList.toggle('hidden', state.phase !== 'over' || watching);
+  $('playerLoss').classList.toggle('hidden', watching);
+  $('watchLoss').classList.toggle('hidden', !watching);
 
+  if (watching) {
+    if (!setup) renderWatchLosses();
+    return;
+  }
   if (setup) {
     const left = state.units.filter((u) => mine(u) && !u.pos).length;
     $('readyBtn').textContent = ready ? 'Not ready' : 'Ready';
@@ -1010,6 +1275,113 @@ function renderSide() {
   }
 }
 
+// Spectators: how many pieces each army has lost (no ranks until the game is over).
+function renderWatchLosses() {
+  const lost = state.lostCount || { blue: 0, red: 0 };
+  for (const c of G2) {
+    $(`${c}LossTitle`).textContent = `${nameOf(c)} (${cap(c)}) losses`;
+    const pips = $(`${c}LossPips`);
+    pips.innerHTML = '';
+    for (let i = 0; i < 21; i++) pips.append(el('span', `pip${i < lost[c] ? ' down' : ''}`));
+    pips.title = `${lost[c]} of 21 ${c} pieces eliminated`;
+    pips.setAttribute('aria-label', pips.title);
+  }
+}
+
+// The buttons below the game controls: leave, find a new match, and for spectators flip and sit.
+function renderRoomControls() {
+  const watching = !state.you;
+  const quick = state.kind === 'quick';
+  const calm = state.phase !== 'playing'; // the table can be left in setup or after the game
+  const oppGone = !watching && !state.seats[enemy()];
+  const show = {
+    flipBtn: watching,
+    sitBtn: watching && canSit(),
+    findMatchBtn: !watching && quick && (state.phase === 'over' || oppGone),
+    leaveTableBtn: !watching && !quick && calm,
+    leaveRoomBtn: watching || calm
+  };
+  for (const [id, on] of Object.entries(show)) $(id).classList.toggle('hidden', !on);
+  $('leaveRoomBtn').textContent = quick ? 'Lobby' : 'Leave room';
+  $('flipBtn').setAttribute('aria-pressed', String(spectatorFlip));
+  $('roomControls').classList.toggle('hidden', !Object.values(show).some(Boolean));
+}
+
+// "In this room": everyone with an online dot, guest and role tags, and Invite buttons for the seated player.
+function renderRoom() {
+  const panel = $('roomPanel');
+  const quick = state.kind === 'quick';
+  const free = Boolean(state.you) && !state.seats[enemy()];
+  const canInvite = !quick && free && state.phase !== 'playing';
+  const pendingTo = state.invite && state.invite.to;
+  const key = JSON.stringify([quick, state.members, canInvite, pendingTo || null, myName()]);
+  if (key === roomKey) return;
+  roomKey = key;
+  panel.classList.toggle('hidden', quick);
+  if (quick) return;
+
+  // keep keyboard focus on the same Invite button across the rebuild
+  const list = $('memberList');
+  const active = document.activeElement;
+  const focusName = list.contains(active) && active.dataset.name ? active.dataset.name : null;
+
+  list.innerHTML = '';
+  let refocus = null;
+  for (const m of state.members) {
+    const row = el('li', 'member-row');
+    const dot = el('span', `dot ${m.online ? 'on' : ''}`);
+    dot.title = m.online ? 'Online' : 'Offline';
+    const name = el('span', 'member-name', m.name);
+    name.title = m.name;
+    row.append(dot, el('span', 'sr-only', m.online ? 'online, ' : 'offline, '), name);
+    if (isMe(m.name)) row.append(el('span', 'you-tag', 'you'));
+    if (m.guest) row.append(el('span', 'tag guest-tag', 'guest'));
+    row.append(el('span', `tag role-tag role-${m.role}`, m.role === 'spectator' ? 'Watching' : cap(m.role)));
+    if (canInvite && m.role === 'spectator' && m.online && !isMe(m.name)) {
+      const invited = pendingTo && pendingTo.toLowerCase() === m.name.toLowerCase();
+      const b = el('button', 'btn ghost small member-invite', invited ? 'Invited…' : 'Invite');
+      b.type = 'button';
+      b.dataset.name = m.name;
+      // aria-disabled rather than disabled, so keyboard focus stays on the button after it is clicked
+      b.setAttribute('aria-disabled', String(Boolean(pendingTo)));
+      b.title = pendingTo ? 'Wait for the current invitation' : `Invite ${m.name} to take the free seat`;
+      b.setAttribute('aria-label', invited ? `Invited ${m.name}` : `Invite ${m.name} to play`);
+      b.addEventListener('click', () => {
+        if (state && state.invite) return;
+        socket.emit('invite', { username: m.name });
+      });
+      row.append(b);
+      if (focusName === m.name) refocus = b;
+    }
+    list.append(row);
+  }
+  if (refocus) refocus.focus();
+}
+
+// The invited spectator's Accept / Decline dialog.
+function renderInvite() {
+  const dialog = $('inviteDialog');
+  const inv = state.invite && state.invite.from ? state.invite : null;
+  if (!inv || inviteAnswered) {
+    if (dialog.open) dialog.close();
+    return;
+  }
+  $('inviteText').textContent = `${inv.from} invites you to play.`;
+  if (!dialog.open) {
+    dialog.showModal();
+    $('inviteAccept').focus();
+  }
+  tickInvite();
+}
+
+function tickInvite() {
+  const inv = state && state.invite;
+  if (!inv || !$('inviteDialog').open) return;
+  const left = Math.max(0, Math.ceil((inv.expiresIn - (performance.now() - receivedAt)) / 1000));
+  const text = left ? `This invitation expires in ${left} s.` : 'This invitation has expired.';
+  if ($('inviteCountdown').textContent !== text) $('inviteCountdown').textContent = text;
+}
+
 function renderTray() {
   const tray = $('pieceTray');
   tray.innerHTML = '';
@@ -1040,6 +1412,11 @@ function renderTray() {
 
 function logClass(line) {
   if (/ wins|^Draw|^Game on/.test(line)) return 'big';
+  if (!state.you) {
+    // spectators: no "you" lines; colour by the player who acted
+    const by = G2.find((c) => state.seats[c] && line.startsWith(`${state.seats[c].name} `));
+    return by ? `by-${by}` : '';
+  }
   if (/^Your .* won\.$|held and won|attacked .* and won/.test(line)) return 'won';
   if (/eliminated\.$|was eliminated/.test(line) && !/both/.test(line)) return 'lost';
   if (/both/.test(line)) return 'tie';
@@ -1060,7 +1437,9 @@ function renderChat() {
   if (!state.chat.length) box.append(el('p', 'hint', 'No messages yet.'));
   for (const m of state.chat) {
     const line = el('div', 'chat-line');
-    line.append(el('strong', m.color, `${m.name}: `), document.createTextNode(m.text));
+    line.append(el('strong', m.color || 'spectator', `${m.name}`));
+    if (m.role === 'spectator') line.append(el('span', 'tag spectator-tag', 'spectator'));
+    line.append(document.createTextNode(`: ${m.text}`));
     box.append(line);
   }
   if (atBottom) box.scrollTop = box.scrollHeight;
@@ -1077,7 +1456,9 @@ function formatClock(ms) {
 
 let lastTickSecond = null;
 function tick() {
+  if (queueing) renderQueue();
   if (!state) return;
+  tickInvite();
   const elapsed = performance.now() - receivedAt;
   $('tcLabel').textContent = state.timeControl || '';
 
@@ -1094,7 +1475,7 @@ function tick() {
       const left = Math.max(0, state.setupLeft - elapsed);
       sc.textContent = `Deploy · ${formatClock(left)}`;
       sc.classList.toggle('low', left < 15000);
-      if (left > 0 && left < 10000 && !state.ready[state.you]) beep = Math.ceil(left / 1000);
+      if (state.you && left > 0 && left < 10000 && !state.ready[state.you]) beep = Math.ceil(left / 1000);
     }
   }
 
@@ -1117,10 +1498,10 @@ function tick() {
 setInterval(tick, 100);
 
 let toastTimer = null;
-function toast(message, kind = '') {
+function toast(message, kind = '', ms = 1700) {
   const t = $('toast');
   t.textContent = message;
   t.className = `toast visible ${kind}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.className = 'toast'; }, 1700);
+  toastTimer = setTimeout(() => { t.className = 'toast'; }, ms);
 }

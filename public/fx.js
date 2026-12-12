@@ -140,7 +140,7 @@ const FX = (() => {
 
   /**
    * Animates the freshly rendered board compared with the snapshot taken before it.
-   * info: { phase, setup, move: {from,to,color,challenge} | null, you }
+   * info: { phase, setup, move: {from,to,color,challenge} | null, you } (you is null for spectators)
    */
   function animateBoard(board, before, info) {
     if (!before) return;
@@ -192,6 +192,11 @@ const FX = (() => {
         const cell = board.querySelector(`.cell[data-r="${move.to[0]}"][data-c="${move.to[1]}"]`);
         if (cell && !reduced) cell.animate([{ backgroundColor: 'rgba(255,240,200,0.9)' }, { backgroundColor: 'rgba(255,240,200,0)' }], { duration: 420, easing: 'ease-out' });
         shake(board.closest('.board-wrapper'));
+        if (!info.you) {
+          // spectators: the outcome from no one's side
+          floatText(tx, ty - 10, { attacker: 'Attacker won', defender: 'Defender held', both: 'Both fell' }[move.challenge], 'tie');
+          return;
+        }
         const mine = move.color === info.you;
         const result = move.challenge === 'both' ? 'tie' : (move.challenge === 'attacker') === mine ? 'won' : 'lost';
         floatText(tx, ty - 10, { won: 'Won', lost: 'Lost', tie: 'Both fell' }[result], result);

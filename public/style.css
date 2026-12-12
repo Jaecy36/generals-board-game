@@ -922,6 +922,39 @@ body[data-color='red'] { --team: var(--red); --enemy-team: var(--blue); }
 .rules th { font-family: var(--font-ui); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 
 /* ---------- responsive ---------- */
+/* ---------- quick match, rooms and spectators ---------- */
+.lobby-card.quick-card { grid-column: 1 / -1; }
+.quick-card .join-row select { flex: 1; min-width: 0; }
+.lobby-card .qm-status { min-height: 1.3em; margin: 0; font-family: var(--font-ui); font-weight: 700; letter-spacing: 0.06em; color: var(--brass-hi); font-variant-numeric: tabular-nums; }
+.check-row { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-ui); font-weight: 600; letter-spacing: 0.04em; color: #cbd5e1; cursor: pointer; justify-self: start; }
+.check-row input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--brass); cursor: pointer; }
+.check-row input:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+
+.panel.controls { display: grid; gap: 10px; } /* hidden rows take no space */
+
+.member-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 260px; overflow-y: auto; }
+.member-row { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 3px 4px 3px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.16); font-family: var(--font-ui); }
+.member-name { flex: 1; min-width: 0; font-weight: 700; letter-spacing: 0.03em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-row .tag, .member-row .you-tag { font-size: 0.62rem; padding: 1px 6px; }
+.member-row .you-tag { background: rgba(212, 166, 74, 0.25); color: var(--brass-hi); }
+.tag.role-blue { background: rgba(61, 139, 253, 0.18); color: var(--blue-hi); }
+.tag.role-red { background: rgba(240, 82, 79, 0.18); color: var(--red-hi); }
+.tag.role-spectator { background: rgba(255, 255, 255, 0.06); color: #cbd5e1; }
+.member-row .btn.small { padding: 4px 9px; font-size: 0.76rem; }
+.member-invite[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+.tag.placed-tag { font-variant-numeric: tabular-nums; }
+.chat strong.spectator { color: #cbd5e1; }
+.tag.spectator-tag { margin-left: 6px; font-size: 0.58rem; padding: 0 5px; vertical-align: 1px; }
+.log li.by-blue { border-left-color: var(--blue); }
+.log li.by-red { border-left-color: var(--red); }
+.pips.team-blue .pip.down { background: linear-gradient(160deg, #2d6fd6, #173f80); }
+.pips.team-red .pip.down { background: linear-gradient(160deg, #d6433f, #8f2321); }
+
+.invite-dialog .invite-text { margin: 0 0 6px; font-size: 1.05rem; color: var(--text); }
+.invite-dialog .invite-countdown { font-variant-numeric: tabular-nums; }
+.invite-dialog .button-row { margin-top: 14px; }
+
 @media (max-width: 1180px) {
   .game-area { grid-template-columns: 200px minmax(0, 1fr); }
   .sidebar-right { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
