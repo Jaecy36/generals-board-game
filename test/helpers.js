@@ -12,11 +12,11 @@ const roomy = () => ({
 });
 
 // One server + store; closed (with every socket) in `after` so `npm test` exits cleanly.
-async function startServer(limits, timeControls) {
+async function startServer(limits, timeControls, extra = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'generals-server-'));
   const store = fileStore(dir);
   await store.init();
-  const srv = createServer({ store, env: {}, limits, timeControls });
+  const srv = createServer({ store, env: {}, limits, timeControls, ...extra });
   const port = await srv.listen(0);
   const base = `http://127.0.0.1:${port}`;
   const sockets = [];

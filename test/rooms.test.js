@@ -171,3 +171,189 @@ test('room full', async () => {
   s.emit('join', { code });
   assert.equal(await next(s, 'problem'), 'This room is full.');
 });
+
+// ---- Task 2: leave table, leave room, take a seat, invitations ----
+
+
+test('leave table after a game, invite a spectator, accept', async () => {
+  const { a, b, code } = await table('Alex2', 'Kipper');
+  const z = await enter(await guest('Zedd'), code);
+  await startBattle(a, b);
+  const over = stateWhere(b, (x) => x.phase === 'over');
+  b.emit('resign');
+  await over;
+  const kipLeft = stateWhere(b, (x) => x.role === 'spectator');
+  b.emit('leaveTable');
+  const st = await kipLeft;
+  assert.equal(st.seats.red, null);
+  assert.equal(st.phase, 'setup');
+  assert.deepEqual(st.score, { blue: 0, red: 0, draw: 0 });
+  assert.equal(st.invite, null);
+  const zInv = stateWhere(z.s, (x) => x.invite);
+  const aInv = stateWhere(a, (x) => x.invite);
+  a.emit('invite', { username: 'zedd' });
+  const zi = await zInv;
+  assert.equal(zi.invite.from, 'Alex2');
+  assert.ok(zi.invite.expiresIn > 0 && zi.invite.expiresIn <= 60000);
+  assert.deepEqual(Object.keys(zi.invite).sort(), ['expiresIn', 'from']);
+  const ai = await aInv;
+  assert.equal(ai.invite.to, 'Zedd');
+  assert.deepEqual(Object.keys(ai.invite).sort(), ['expiresIn', 'to']);
+  const seated = stateWhere(a, (x) => x.seats.red && x.seats.red.name === 'Zedd');
+  const zSeated = stateWhere(z.s, (x) => x.role === 'red');
+  z.s.emit('inviteAnswer', { accept: true });
+  const as = await seated;
+  assert.equal(as.invite, null);
+  const zs = await zSeated;
+  assert.equal(zs.you, 'red');
+  assert.equal(zs.phase, 'setup');
+  assert.ok(zs.setupLeft === null || zs.setupLeft > 0);
+  z.s.emit('ready', { ready: true });
+  await quiet();
+  assert.equal(h.srv.rooms.get(code).game.ready.red, false); // not enough pieces, but no spectator refusal
+});
+
+test('a player who left the table is a spectator; an accepted invitee can act', async () => {
+  const { a, b, code } = await table('Gwen', 'Hal');
+  const z = await enter(await guest('Zed5'), code);
+  b.emit('leaveTable');
+  await stateWhere(b, (x) => x.role === 'spectator');
+  b.emit('ready', { ready: true });
+  assert.equal(await next(b, 'problem'), "Spectators can't do that.");
+  a.emit('invite', { username: 'Zed5' });
+  await stateWhere(z.s, (x) => x.invite);
+  z.s.emit('inviteAnswer', { accept: true });
+  await stateWhere(z.s, (x) => x.role === 'red');
+  z.s.emit('randomize');
+  const st = await stateWhere(z.s, (x) => x.units.length === 21);
+  assert.equal(st.you, 'red');
+  z.s.emit('ready', { ready: true });
+  await stateWhere(z.s, (x) => x.ready.red === true);
+});
+
+test('decline keeps the spectator watching', async () => {
+  const { a, b, code } = await table('Ivan', 'Joel');
+  const z = await enter(await guest('Zed6'), code);
+  b.emit('leaveTable');
+  await stateWhere(a, (x) => x.seats.red === null);
+  a.emit('invite', { username: 'Zed6' });
+  await stateWhere(z.s, (x) => x.invite);
+  const note = next(a, 'notice');
+  const zOff = stateWhere(z.s, (x) => x.invite === null);
+  const aOff = stateWhere(a, (x) => x.invite === null);
+  z.s.emit('inviteAnswer', { accept: false });
+  assert.equal(await note, 'Zed6 declined the invitation.');
+  assert.equal((await zOff).role, 'spectator');
+  assert.equal((await aOff).invite, null);
+});
+
+test('leaving mid-battle is refused', async () => {
+  const { a, b } = await table('Kate', 'Lou');
+  await startBattle(a, b);
+  for (const ev of ['leaveTable', 'leaveRoom']) {
+    a.emit(ev);
+    assert.equal(await next(a, 'problem'), 'Finish or resign the game before leaving the table.', ev);
+  }
+});
+
+test('invite cleared when the invitee leaves', async () => {
+  const { a, b, code } = await table('Mona', 'Ned');
+  const z = await enter(await guest('Zed7'), code);
+  const lee = await enter(await guest('Lee7'), code);
+  b.emit('leaveTable');
+  await stateWhere(a, (x) => x.seats.red === null);
+  a.emit('invite', { username: 'Zed7' });
+  await stateWhere(a, (x) => x.invite);
+  a.emit('invite', { username: 'Lee7' });
+  assert.equal(await next(a, 'problem'), 'Wait for the current invitation.');
+  const left = next(z.s, 'left');
+  z.s.emit('leaveRoom');
+  await left;
+  const st = await stateWhere(a, (x) => x.invite === null && !x.members.some((m) => m.name === 'Zed7'));
+  assert.equal(st.invite, null);
+  a.emit('invite', { username: 'Lee7' });
+  const li = await stateWhere(lee.s, (x) => x.invite);
+  assert.equal(li.invite.from, 'Mona');
+});
+
+test('invite refusals', async () => {
+  const { a, b, code } = await table('Oona', 'Pete');
+  const z = await enter(await guest('Zed8'), code);
+  z.s.emit('invite', { username: 'Oona' });
+  assert.equal(await next(z.s, 'problem'), 'Only a seated player can invite.');
+  a.emit('invite', { username: 'Zed8' });
+  assert.equal(await next(a, 'problem'), 'The other seat is taken.');
+  b.emit('leaveTable');
+  await stateWhere(a, (x) => x.seats.red === null);
+  a.emit('invite', { username: 'nobody' });
+  assert.equal(await next(a, 'problem'), "They're not watching this room.");
+  a.emit('invite', { username: 'Pete' }); // Pete left the table but is still watching, online
+  const st = await stateWhere(b, (x) => x.invite);
+  assert.equal(st.invite.from, 'Oona');
+});
+
+test('invitation expires', async () => {
+  const r = await startServer(roomy(), undefined, { inviteMs: 200 });
+  try {
+    const g = async (n) => (await r.post('/api/auth/guest', { username: n })).cookie;
+    const a = await r.connect(await g('Quin'));
+    a.emit('create', { timeControl: 'none' });
+    const { code } = await next(a, 'joined');
+    const k = await r.connect(await g('Rex'));
+    k.emit('join', { code });
+    await next(k, 'joined');
+    const z = await r.connect(await g('Zed9'));
+    z.emit('join', { code });
+    await next(z, 'joined');
+    k.emit('leaveTable');
+    await stateWhere(a, (x) => x.seats.red === null);
+    a.emit('invite', { username: 'Zed9' });
+    await stateWhere(a, (x) => x.invite);
+    const st = await stateWhere(a, (x) => x.invite === null, 1000);
+    assert.equal(st.invite, null);
+    assert.equal((await stateWhere(z, (x) => x.invite === null)).invite, null);
+    assert.equal(r.srv.rooms.get(code).invite, null);
+  } finally { await r.close(); }
+});
+
+test('sit at an empty table', async () => {
+  const { a, b, code } = await table('Sara', 'Tom');
+  const z = await enter(await guest('Zed10'), code);
+  const lee = await enter(await guest('Lee10'), code);
+  a.emit('leaveTable'); b.emit('leaveTable');
+  await stateWhere(z.s, (x) => x.seats.blue === null && x.seats.red === null);
+  const sat = stateWhere(z.s, (x) => x.role === 'blue');
+  z.s.emit('sit');
+  assert.equal((await sat).you, 'blue');
+  lee.s.emit('sit');
+  assert.equal(await next(lee.s, 'problem'), 'Seats are filled by invitation.');
+});
+
+test('spectator leaves the room', async () => {
+  const { a, code } = await table('Uma', 'Vic');
+  const z = await enter(await guest('Zed11'), code);
+  const left = next(z.s, 'left');
+  z.s.emit('leaveRoom');
+  await left;
+  const st = await stateWhere(a, (x) => !x.members.some((m) => m.name === 'Zed11'));
+  assert.equal(st.members.length, 2);
+  assert.equal(h.srv.rooms.get(code).members.size, 2);
+});
+
+test('a room with no members left is deleted', async () => {
+  const a = await h.connect(await guest('Wren'));
+  a.emit('create', { timeControl: 'none' });
+  const { code } = await next(a, 'joined');
+  const left = next(a, 'left');
+  a.emit('leaveRoom');
+  await left;
+  assert.equal(h.srv.rooms.has(code), false);
+});
+
+test('a non-member cannot open a quick room', async () => {
+  const { code } = await table('Xena', 'Yul');
+  h.srv.rooms.get(code).kind = 'quick';
+  const s = await h.connect(await guest('Zed12'));
+  s.emit('join', { code });
+  assert.equal(await next(s, 'problem'), "That's a quick match; only its two players can open it.");
+});
