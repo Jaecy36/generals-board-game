@@ -869,6 +869,7 @@ $('saveLayoutCancel').addEventListener('click', () => $('saveLayoutDialog').clos
 // ---------- state updates: render, then animate and play sounds for what changed ----------
 
 const sameMove = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const settingUp = (s) => Boolean(s && s.you) && s.phase === 'setup'; // your own seat, placing pieces
 
 socket.on('state', (next) => {
   const prev = state && state.code === next.code ? state : null;
@@ -894,7 +895,24 @@ socket.on('state', (next) => {
   renamedSince = [];
   render();
   react(prev, before, renames);
+  if (settingUp(state) && !(settingUp(prev) && prev.you === state.you)) trayInView();
 });
+
+// Setup starts (you sat down, a rematch, a new room): the page lands where the whole tray and your three rows
+// are in view together. On a wide screen that is the top of the page; on a phone the tray sits under the
+// board, so the page scrolls down just far enough for it (never so far that your rows leave the top).
+function trayInView() {
+  if (focusMode || !state || !settingUp(state) || $('game').classList.contains('hidden')) return;
+  const cards = [...$('pieceTray').children];
+  const zone = [...document.querySelectorAll('#board .cell.zone')];
+  if (!cards.length || !zone.length) return;
+  const y = window.scrollY;
+  const rects = [...cards, ...zone].map((n) => n.getBoundingClientRect());
+  const top = Math.min(...rects.map((r) => r.top)) + y;
+  const bottom = Math.max(...rects.map((r) => r.bottom)) + y;
+  const want = Math.min(Math.max(0, bottom + 8 - window.innerHeight), Math.max(0, top - 8));
+  if (Math.abs(want - y) > 1) window.scrollTo({ top: want, behavior: 'instant' });
+}
 
 // The names in the seats; `renames` reads an old state's names as they are now.
 const seatsKey = (s, renames = []) => G2.map((c) => {
@@ -1524,22 +1542,31 @@ function tickInvite() {
 
 function renderTray() {
   const tray = $('pieceTray');
+  const focused = tray.contains(document.activeElement) ? document.activeElement.dataset.type : null;
   tray.innerHTML = '';
   const unplaced = state.units.filter((u) => mine(u) && !u.pos);
   if (!unplaced.length) {
     tray.append(el('p', 'hint', 'All 21 pieces deployed.'));
     return;
   }
+  // Every rank keeps its place in the grid, so the tray never reflows under the pointer; a rank that is all
+  // placed stays as a dimmed, disabled button. On screen the short code (COL, SGT…); the full name is spoken.
   for (const type of ORDER) {
     const n = unplaced.filter((u) => u.type === type).length;
-    if (!n) continue;
-    const card = el('button', `piece-card${selectedTray === type ? ' selected' : ''}`);
+    const held = selectedTray === type;
+    const card = el('button', `piece-card${held ? ' selected' : ''}${n ? '' : ' empty'}`);
     card.type = 'button';
+    card.dataset.type = type;
+    card.disabled = !n;
+    card.title = PIECES[type].label;
+    card.setAttribute('aria-label', `${PIECES[type].label}, ${n ? `${n} to place` : 'all placed'}`);
+    card.setAttribute('aria-pressed', String(held));
     const img = el('img', 'piece-image');
     img.src = imgSrc(type);
     img.alt = '';
-    card.append(img, el('span', 'piece-label', PIECES[type].label));
-    if (n > 1) card.append(el('span', 'count', `×${n}`));
+    const meta = el('span', 'piece-meta');
+    meta.append(el('span', 'piece-label', PIECES[type].badge), el('span', 'count', `×${n}`));
+    card.append(img, meta);
     card.addEventListener('click', () => {
       selectedTray = selectedTray === type ? null : type;
       resumeTray = null;
@@ -1548,6 +1575,11 @@ function renderTray() {
       render();
     });
     tray.append(card);
+  }
+  // The tray is rebuilt on every update: keep the keyboard on the rank it was on.
+  if (focused) {
+    const again = tray.querySelector(`[data-type="${focused}"]:not(:disabled)`) || tray.querySelector('button:not(:disabled)');
+    if (again) again.focus({ preventScroll: true });
   }
 }
 

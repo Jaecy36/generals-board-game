@@ -606,27 +606,41 @@ body[data-color='red'] .board-wrapper.my-turn { --glow: rgba(240, 82, 79, 0.55);
 .emblem path { fill: #fff; }
 .unit.revealed { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.15), 0 6px 12px rgba(0, 0, 0, 0.45); }
 
-/* ---------- setup tray ---------- */
-.piece-tray { display: grid; gap: 6px; max-height: 60vh; overflow-y: auto; padding-right: 2px; }
+/* ---------- setup tray ----------
+   Every rank in one compact grid (picture, short code, how many are left to place) with no scroll of its own,
+   first in the left column: the whole army is in reach beside the board, or right under it on a phone. */
+.setup-hint { margin: 10px 0 0; }
+.piece-tray { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.piece-tray > .hint { grid-column: 1 / -1; margin: 0; } /* "All 21 pieces deployed." */
 .piece-card {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 5px 9px 5px 5px;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 3px 3px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgba(0, 0, 0, 0.2);
   color: var(--text);
   font: inherit;
-  text-align: left;
   cursor: pointer;
   transition: transform 140ms var(--ease-out), border-color 140ms, background 140ms;
 }
-.piece-card:hover { transform: translateX(3px); border-color: var(--brass-dim); }
-.piece-card.selected { background: rgba(212, 166, 74, 0.14); border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass) inset; }
-.piece-card .piece-image { width: 50px; height: 33px; object-fit: contain; border-radius: 5px; background: #f4efe2; padding: 1px; }
-.piece-label { flex: 1; font-family: var(--font-ui); font-weight: 600; font-size: 0.95rem; letter-spacing: 0.03em; }
-.count { font-family: var(--font-ui); font-weight: 800; color: var(--brass-hi); }
+.piece-card:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--brass-dim); }
+.piece-card:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
+.piece-card.selected { background: rgba(212, 166, 74, 0.24); border-color: var(--brass-hi); box-shadow: 0 0 0 1px var(--brass-hi) inset, 0 0 0 1px var(--brass-hi); }
+.piece-card.empty { cursor: default; opacity: 0.4; }
+.piece-card .piece-image { width: 100%; max-width: 46px; height: auto; aspect-ratio: 50 / 33; object-fit: contain; border-radius: 4px; background: #f4efe2; padding: 1px; }
+.piece-meta { display: flex; align-items: baseline; justify-content: center; gap: 3px; max-width: 100%; white-space: nowrap; line-height: 1.15; }
+.piece-label { font-family: var(--font-ui); font-weight: 700; font-size: 0.74rem; letter-spacing: 0.02em; }
+.count { font-family: var(--font-ui); font-weight: 800; font-size: 0.72rem; color: var(--brass-hi); }
+/* In setup the board is sized so your three rows end above the bottom of the screen, beside the tray.
+   --setup-chrome is the header, top bar and banner over the board, less the board's bottom row of labels, plus
+   a small margin (each skin sets its own); 1.38 is the framed board's width to height. */
+@media (min-width: 761px) {
+  body[data-phase='setup'][data-color]:not(.focus-mode) .board-wrapper { max-width: min(880px, max(480px, calc((100vh - var(--setup-chrome, 252px)) * 1.38))); }
+}
 
 /* ---------- saved layouts ---------- */
 .layout-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; }
@@ -973,7 +987,7 @@ body[data-color='red'] { --team: var(--red); --enemy-team: var(--blue); }
   .player { min-width: 0; flex: 1; padding: 8px 10px; }
   .player .tag, .player .you-tag { display: none; }
   .rank-badge { font-size: 0.5rem; padding: 0 3px; right: -2px; bottom: -3px; }
-  .piece-tray { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); max-height: none; }
+  .piece-tray { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .board-frame { grid-template-columns: 12px minmax(0, 1fr); }
   .pips { grid-template-columns: repeat(11, 1fr); gap: 3px; }
   .lost-list { grid-template-columns: repeat(5, 1fr); }
@@ -1085,6 +1099,7 @@ body.focus-mode .sidebar-left .panel, body.focus-mode .panel.controls { padding:
 body.focus-mode .panel.controls { gap: 6px; }
 body.focus-mode .controls .btn { padding: 6px 10px; font-size: 0.8rem; }
 body.focus-mode .battle-list { max-height: 42vh; }
+body.focus-mode .piece-tray { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
 
 @media (min-width: 761px) {
   /* one-line status strip */
