@@ -46,8 +46,8 @@ async function startBattle(a, b) {
 async function challenge(code, a, b) {
   const game = h.srv.rooms.get(code).game;
   game.turn = 'blue';
-  const blue = game.units.find((u) => u.color === 'blue' && u.pos);
-  const red = game.units.find((u) => u.color === 'red' && u.pos);
+  const blue = game.units.find((u) => u.color === 'blue' && u.pos && u.type !== 'flag'); // never a Flag: losing it ends the game
+  const red = game.units.find((u) => u.color === 'red' && u.pos && u.type !== 'flag');
   blue.type = 'general1'; blue.pos = [3, 4];
   red.type = 'private'; red.pos = [4, 4];
   a.emit('move', { from: [3, 4], to: [4, 4] });
