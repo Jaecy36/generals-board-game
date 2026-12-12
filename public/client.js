@@ -1,4 +1,4 @@
-/* global io, FX, Sound, Account */
+/* global io, FX, Sound, Account, ORDER, nextHeldType */
 const socket = io();
 
 const ROWS = 8;
@@ -6,8 +6,6 @@ const COLS = 9;
 const COL_NAMES = 'ABCDEFGHI';
 const SETUP_ROWS = { blue: [0, 1, 2], red: [5, 6, 7] };
 const BACK_ROW = { blue: 7, red: 0 };
-const ORDER = ['general5', 'general4', 'general3', 'general2', 'general1', 'colonel', 'lt_colonel', 'major',
-  'captain', 'lieutenant1', 'lieutenant2', 'sergeant', 'private', 'spy', 'flag'];
 
 const PIECES = {
   general5: { label: '5★ General', badge: '5★', img: 'G5.png' },
@@ -40,6 +38,7 @@ const el = (tag, cls, text) => {
 let state = null;
 let selectedTray = null; // type of piece picked from the tray (setup)
 let selectedSquare = null; // [r, c] of own piece picked on the board
+let resumeTray = null; // rank whose hold is paused while a placed piece is picked up (setup)
 let pendingJoin = null;
 let receivedAt = 0; // performance.now() when the latest state arrived; clocks count down from here
 let hoverRank = null; // rank row under the pointer in the "who beats whom" chart
@@ -104,6 +103,7 @@ function returnToLobby() {
   const code = state && state.kind !== 'quick' && state.code;
   state = null;
   selectedTray = null;
+  resumeTray = null;
   selectedSquare = null;
   pendingJoin = null;
   spectatorFlip = false;
@@ -573,8 +573,16 @@ function renderRankFocus() {
 
 // ---------- actions ----------
 
-$('randomBtn').addEventListener('click', () => socket.emit('randomize'));
-$('clearBtn').addEventListener('click', () => socket.emit('clear'));
+$('randomBtn').addEventListener('click', () => {
+  selectedTray = null;
+  resumeTray = null;
+  socket.emit('randomize');
+});
+$('clearBtn').addEventListener('click', () => {
+  selectedTray = null;
+  resumeTray = null;
+  socket.emit('clear');
+});
 $('readyBtn').addEventListener('click', () => socket.emit('ready', { ready: !state.ready[state.you] }));
 $('resignBtn').addEventListener('click', () => { if (confirm('Resign this game?')) socket.emit('resign'); });
 $('drawBtn').addEventListener('click', () => socket.emit('offerDraw'));
@@ -745,6 +753,7 @@ function loadLayout(l) {
   if (!layoutStatus().show || state.ready[state.you]) return;
   layoutLoadAt = performance.now();
   selectedTray = null;
+  resumeTray = null;
   selectedSquare = null;
   socket.emit('layouts:load', { id: l.id });
 }
@@ -841,10 +850,11 @@ socket.on('state', (next) => {
   if (prev && prev.role !== state.role) {
     // Left the table, or sat down: nothing held or selected belongs to the new role.
     selectedTray = null;
+    resumeTray = null;
     selectedSquare = null;
     layoutMenu = null;
   }
-  if (state.phase !== 'setup') selectedTray = null;
+  if (state.phase !== 'setup') { selectedTray = null; resumeTray = null; }
   if (state.phase === 'over') selectedSquare = null;
   if (!state.invite || !state.invite.from) inviteAnswered = false;
   if (state.you) document.body.dataset.color = state.you;
@@ -1246,6 +1256,13 @@ function renderUnit(u) {
   return wrap;
 }
 
+// Give the paused rank back if it still has pieces in the tray.
+function restoreHold() {
+  const type = resumeTray;
+  resumeTray = null;
+  if (type && state && state.units.some((x) => mine(x) && !x.pos && x.type === type)) selectedTray = type;
+}
+
 function onCell(r, c) {
   if (!state || !state.you) return; // spectators only watch
   const u = unitAt(r, c);
@@ -1253,22 +1270,26 @@ function onCell(r, c) {
   if (state.phase === 'setup') {
     if (state.ready[state.you]) return toast('Click "Not ready" to change your setup');
     const inZone = SETUP_ROWS[state.you].includes(r);
-    if (selectedTray && inZone) {
+    if (selectedTray && inZone && !mine(u)) {
       const piece = state.units.find((x) => mine(x) && !x.pos && x.type === selectedTray);
-      if (piece) socket.emit('place', { pieceId: piece.id, to: [r, c] });
-      // keep the same type selected while more of it are left (handy for Privates)
-      const remaining = state.units.filter((x) => mine(x) && !x.pos && x.type === selectedTray).length;
-      if (remaining <= 1) selectedTray = null;
-      return;
+      if (piece) {
+        socket.emit('place', { pieceId: piece.id, to: [r, c] });
+        // hold the same rank while more of it are left (Privates), then the next rank in order
+        selectedTray = nextHeldType(state.units.filter(mine), selectedTray);
+      }
+      return render();
     }
     if (selectedSquare && inZone) {
       const from = unitAt(selectedSquare[0], selectedSquare[1]);
       if (!(selectedSquare[0] === r && selectedSquare[1] === c) && from) socket.emit('place', { pieceId: from.id, to: [r, c] });
       selectedSquare = null;
+      restoreHold();
       return render();
     }
     if (mine(u)) {
       Sound.play('select');
+      // picking up a placed piece pauses the held rank; it comes back after the move, swap or deselect
+      if (selectedTray) resumeTray = selectedTray;
       selectedSquare = [r, c];
       selectedTray = null;
       return render();
@@ -1486,6 +1507,7 @@ function renderTray() {
     if (n > 1) card.append(el('span', 'count', `×${n}`));
     card.addEventListener('click', () => {
       selectedTray = selectedTray === type ? null : type;
+      resumeTray = null;
       selectedSquare = null;
       Sound.play('select');
       render();
