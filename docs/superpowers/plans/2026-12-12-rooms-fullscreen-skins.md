@@ -305,3 +305,26 @@ version `0.5.0`.
 - [ ] **Step 1: Write the same rules in all three texts** (quick match pairing per time control; private room
   open seat, spectators see no ranks, leave table, invitations expire after 60 s, take a seat at an empty table;
   skins are personal). **Step 2: `npm test`. Step 3: Commit** `Rules text: quick match, rooms, spectators, skins`.
+
+### Task 11: Change your username once
+
+**Files:** Modify `store.js`, `accounts.js`, `server.js` (rename live room members), `public/account.js`,
+`public/index.html` (dialog), `public/style.css` + `public/skins.css` (dialog in each skin), README + How to Play +
+vault Rules/accounts text if usernames are described there; tests in `test/store.test.js`, `test/server.test.js`.
+
+**Interfaces:** per the spec addendum "Change your username once": `store.renameUser`, `POST /api/auth/rename`,
+`publicUser.canRename`, `users.renamed_at`, live rename in rooms.
+
+- [ ] **Step 1: Failing tests** (store: rename, taken, used-once, case-only change, file + pg-mem; server route:
+  200/400/401/403/409, sign in with the new name, old name free, leaderboard shows new name).
+  **Step 2: Implement. Step 3: `npm test`. Step 4: Commit** `Change your username once`.
+
+### Task 12: Setup tray in reach without scrolling
+
+**Files:** Modify `public/index.html`, `public/style.css`, `public/skins.css`, `public/client.js` (only if the
+tray markup changes).
+
+**Interfaces:** per the spec addendum "Setup tray in reach".
+
+- [ ] **Step 1: Implement. Step 2: check at the four sizes in all three skins. Step 3: `npm test`. Step 4: Commit**
+  `Setup: the whole tray is in reach`.

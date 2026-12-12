@@ -154,3 +154,36 @@ open decision here is **Claude's call**, marked (C). The owner reviews it in the
 
 ## Left to the builder
 - Exact CSS, markup and copy within the rules above; test layout; helper names.
+
+## Addendum (owner request, 2026-12-12): rename once, setup tray in reach
+
+### Change your username once
+Owner: "allow the users to change their username one time; if it can't be done, allow a unique display name
+that shows instead of the username." It can be done: stats, layouts and sessions point at the user id, and the
+name is stored once (`users.username` plus the unique case-insensitive `name_key`), so no display name is needed.
+- Any signed-in user (account or guest) can change their username **once**. Same rules as a new username
+  (`cleanUsername`: 3–20 letters, numbers, `-`, `_`), unique case-insensitively. Changing only the letter case of
+  your own name also counts as the one change. (C)
+- Server: `users.renamed_at` (nullable timestamp; `ALTER TABLE users ADD COLUMN IF NOT EXISTS renamed_at TIMESTAMPTZ`);
+  `store.renameUser(id, newName)` → `{user}` | `{taken:true}` | `{used:true}`, atomic in Postgres
+  (`UPDATE … WHERE id=$1 AND renamed_at IS NULL`, unique violation → taken). `POST /api/auth/rename {username}`
+  → 200 `{user}`; 400 with the `cleanUsername` message; 409 "That username is taken."; 403 "You've already changed
+  your username once."; 401 "Sign in first.". Counts against the sign-up rate limit. `publicUser` adds
+  `canRename` (boolean).
+- After a rename: the user signs in with the new name; the leaderboard shows it (it reads from `users`); rooms
+  they are in update the member and seat name and broadcast (so the opponent and spectators see the new name);
+  the old name is free for others immediately. Never logs passwords; the log line names the user id only.
+- Client: the account area in the header gets **Change username** (only while `canRename`), opening a small
+  dialog: current name, new name field, the rule "You can do this once.", Save / Cancel; errors shown inline.
+  After saving: header name updates, toast "You're now NAME.". Keyboard accessible; styled in all three skins.
+
+### Setup tray in reach
+Owner: "when placing pieces, ensure players don't need to scroll down just to click a piece." Today the left
+column stacks the layouts panel, then the tray (with its own scroll), so lower ranks sit below the fold.
+- During setup (own seat, phase `setup`), at desktop sizes 1280×720, 1366×768 and 1920×1080 and on a phone
+  (375×812), every tray rank button and the whole own home zone are visible together without scrolling the page
+  or the tray, in all three skins. (C)
+- How (builder's call within these rules): put the tray first in setup and make it compact (a grid of all 13
+  ranks with counts, no inner scroll), keep it in view (e.g. `position: sticky` beside the board, or a strip
+  directly above/below the board on phones), and move "Your layouts" and the help text below it or into a
+  collapsible. The auto-hold (Task 7) stays; the held rank stays highlighted in the compact tray.
