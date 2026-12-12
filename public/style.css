@@ -3,6 +3,7 @@
    See docs/DESIGN.md for the design rationale.
    ============================================================ */
 :root {
+  --face-bg: #19222b; /* behind a drawn piece face (pieces.js); per skin in skins.css */
   color-scheme: dark;
   --ink: #0a0e13;
   --panel: #121a23;
@@ -555,7 +556,7 @@ body[data-color='red'] .board-wrapper.my-turn { --glow: rgba(240, 82, 79, 0.55);
   width: 100%;
   height: 100%;
   border-radius: clamp(3px, 0.5vw, 6px);
-  background: #f4efe2;
+  background: var(--face-bg);
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -631,7 +632,7 @@ body[data-color='red'] .board-wrapper.my-turn { --glow: rgba(240, 82, 79, 0.55);
 .piece-card:focus-visible { outline: 2px solid var(--brass-hi); outline-offset: 2px; }
 .piece-card.selected { background: rgba(212, 166, 74, 0.24); border-color: var(--brass-hi); box-shadow: 0 0 0 1px var(--brass-hi) inset, 0 0 0 1px var(--brass-hi); }
 .piece-card.empty { cursor: default; opacity: 0.4; }
-.piece-card .piece-image { width: 100%; max-width: 46px; height: auto; aspect-ratio: 50 / 33; object-fit: contain; border-radius: 4px; background: #f4efe2; padding: 1px; }
+.piece-card .piece-image { width: 100%; max-width: 46px; height: auto; aspect-ratio: 50 / 33; object-fit: contain; border-radius: 4px; background: var(--face-bg); }
 .piece-meta { display: flex; align-items: baseline; justify-content: center; gap: 3px; max-width: 100%; white-space: nowrap; line-height: 1.15; }
 .piece-label { font-family: var(--font-ui); font-weight: 700; font-size: 0.74rem; letter-spacing: 0.02em; }
 .count { font-family: var(--font-ui); font-weight: 800; font-size: 0.72rem; color: var(--brass-hi); }
@@ -751,7 +752,7 @@ body[data-color='red'] .pip.down { background: linear-gradient(160deg, #2d6fd6, 
   cursor: default;
   transition: background 140ms, border-color 140ms, opacity 140ms;
 }
-.rank-row img { grid-row: span 2; width: 34px; height: 23px; object-fit: contain; border-radius: 4px; background: #f4efe2; }
+.rank-row img { grid-row: span 2; width: 34px; height: 23px; object-fit: contain; border-radius: 4px; background: var(--face-bg); }
 .rank-row .rn { font-family: var(--font-ui); font-weight: 700; font-size: 0.86rem; letter-spacing: 0.03em; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rank-row .rn small { color: var(--muted); font-weight: 600; margin-left: 4px; }
 .rank-row .rb { font-family: var(--font-ui); font-size: 0.72rem; letter-spacing: 0.05em; color: var(--muted); line-height: 1.15; }

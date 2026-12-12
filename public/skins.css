@@ -367,7 +367,7 @@ body[data-skin='field'] .cell.threat { animation-name: fieldThreat; }
 body[data-skin='field'] .unit { border-radius: 2px; padding: clamp(2px, 0.35vw, 4px); }
 body[data-skin='field'] .unit.blue { background: var(--blue); box-shadow: 2px 2px 0 var(--text); }
 body[data-skin='field'] .unit.red { background: var(--red); box-shadow: 2px 2px 0 var(--text); }
-body[data-skin='field'] .unit-face { border-radius: 1px; background: #f4efe2; box-shadow: inset 0 0 0 1px rgba(31, 35, 24, 0.45); }
+body[data-skin='field'] .unit-face { border-radius: 1px; background: var(--face-bg); box-shadow: inset 0 0 0 1px rgba(31, 35, 24, 0.45); }
 body[data-skin='field'] .rank-badge {
   border-radius: 0;
   font-family: var(--font-body);
@@ -398,7 +398,7 @@ body[data-skin='field'] .piece-card:hover:not(:disabled) { border-color: var(--t
 body[data-skin='field'] .piece-card.selected { background: rgba(210, 86, 31, 0.14); border-color: var(--fm-signal); box-shadow: inset 0 0 0 1px var(--fm-signal), 2px 2px 0 var(--text); }
 body[data-skin='field'] .piece-card .piece-image { border-radius: 1px; box-shadow: 0 0 0 1px rgba(31, 35, 24, 0.45); }
 body[data-skin='field'] .count { font-family: var(--font-body); font-weight: 700; color: var(--text); }
-body[data-skin='field'] { --setup-chrome: 260px; } /* taller header: see the setup board size in style.css */
+body[data-skin='field'] { --setup-chrome: 260px; --face-bg: #ece3c8; } /* taller header: see the setup board size in style.css */
 
 /* ---------- saved layouts ---------- */
 body[data-skin='field'] .layout-row { border: 1px solid var(--line); border-radius: 2px; background: var(--fm-card); }
@@ -907,7 +907,7 @@ body[data-skin='keep'] .unit-face {
   width: 78%;
   height: 54%;
   border-radius: 1px;
-  background: #f4efe2;
+  background: var(--face-bg);
   box-shadow: 0 0 0 1px rgba(30, 18, 6, 0.65), 0 0 0 2px rgba(240, 211, 106, 0.55);
 }
 body[data-skin='keep'] .rank-badge {
@@ -944,7 +944,7 @@ body[data-skin='keep'] .piece-card.selected { background: rgba(201, 162, 39, 0.2
 body[data-skin='keep'] .piece-card .piece-image { border-radius: 1px; box-shadow: 0 0 0 1px rgba(42, 26, 14, 0.45); }
 body[data-skin='keep'] .piece-label { font-weight: 700; font-size: 0.7rem; letter-spacing: 0; }
 body[data-skin='keep'] .count { color: var(--kp-or-text); }
-body[data-skin='keep'] { --setup-chrome: 298px; } /* taller header, top bar and banner: see the setup board size in style.css */
+body[data-skin='keep'] { --setup-chrome: 298px; --face-bg: #e4d1a2; } /* taller header, top bar and banner: see the setup board size in style.css */
 
 /* ---------- saved layouts ---------- */
 body[data-skin='keep'] .layout-row { border: 1px solid var(--line); border-radius: 2px; background: rgba(255, 250, 232, 0.5); }
