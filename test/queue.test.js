@@ -234,3 +234,94 @@ test('leaving a quick game leaves the room', async () => {
   assert.equal(st.members.length, 1);
   assert.equal(y.code, x.code);
 });
+
+// ---- Final review fixes ----
+
+// Two players matched and into the battle; resolves with { a, b, code, cookieA }.
+async function quickBattle(nameA, nameB) {
+  const cookieA = await guest(nameA);
+  const a = await h.connect(cookieA);
+  const b = await connectAs(nameB);
+  const ja = next(a, 'joined');
+  a.emit('queue:join', { timeControl: 'none' });
+  await queueWhere(a, (q) => q.waiting === true);
+  b.emit('queue:join', { timeControl: 'none' });
+  const { code } = await ja;
+  const playing = stateWhere(a, (st) => st.phase === 'playing');
+  a.emit('randomize'); b.emit('randomize');
+  await quiet();
+  a.emit('ready', { ready: true }); b.emit('ready', { ready: true });
+  await playing;
+  return { a, b, code, cookieA };
+}
+
+test('a second tab cannot queue while the account is mid-battle', async () => {
+  const { code, cookieA } = await quickBattle('Qm1', 'Qm2');
+  const tab = await h.connect(cookieA);
+  let queued = false;
+  tab.on('queue', (q) => { if (q.waiting) queued = true; });
+  tab.emit('queue:join', { timeControl: 'none' });
+  assert.equal(await next(tab, 'problem'), 'Finish your current game first.');
+  // Nobody is paired with the refused tab.
+  const c = await connectAs('Qm3');
+  c.emit('queue:join', { timeControl: 'none' });
+  await queueWhere(c, (q) => q.waiting === true);
+  await quiet();
+  assert.equal(queued, false);
+  assert.equal(h.srv.rooms.get(code).game.phase, 'playing');
+  c.emit('queue:leave');
+  await queueWhere(c, (q) => q.waiting === false);
+});
+
+test('a tab watching another room cannot queue while the account is mid-battle', async () => {
+  const { cookieA } = await quickBattle('Qm4', 'Qm5');
+  const host = await connectAs('Qm6');
+  host.emit('create', { timeControl: 'none' });
+  const { code } = await next(host, 'joined');
+  const tab = await h.connect(cookieA);
+  tab.emit('join', { code, watch: true });
+  assert.equal((await next(tab, 'joined')).role, 'spectator');
+  tab.emit('queue:join', { timeControl: 'none' });
+  assert.equal(await next(tab, 'problem'), 'Finish your current game first.');
+  await quiet();
+  assert.equal(h.srv.rooms.get(code).members.size, 2, 'the tab is still watching');
+});
+
+test('a failed join keeps the search; a successful join ends it', async () => {
+  const a = await connectAs('Qj1');
+  a.emit('queue:join', { timeControl: 'none' });
+  await queueWhere(a, (q) => q.waiting === true);
+  let dropped = false;
+  const onQueue = (q) => { if (!q.waiting) dropped = true; };
+  a.on('queue', onQueue);
+  a.emit('join', { code: 'NOPE1' }); // 1 is never in a room code
+  assert.equal(await next(a, 'problem'), 'No room with that code. Check it or create a new room.');
+  await quiet();
+  assert.equal(dropped, false, 'a mistyped code cancelled the search');
+  a.off('queue', onQueue);
+  // Still queued: the next player with the same time control is paired with a.
+  const b = await connectAs('Qj2');
+  const ja = next(a, 'joined');
+  b.emit('queue:join', { timeControl: 'none' });
+  assert.ok(['blue', 'red'].includes((await ja).role));
+
+  const c = await connectAs('Qj3');
+  c.emit('queue:join', { timeControl: 'none' });
+  await queueWhere(c, (q) => q.waiting === true);
+  const host = await connectAs('Qj4');
+  host.emit('create', { timeControl: 'none' });
+  const { code } = await next(host, 'joined');
+  const left = queueWhere(c, (q) => q.waiting === false);
+  c.emit('join', { code });
+  await next(c, 'joined');
+  await left;
+  const d = await connectAs('Qj5');
+  let paired = false;
+  c.on('joined', () => { paired = true; });
+  d.emit('queue:join', { timeControl: 'none' });
+  await queueWhere(d, (q) => q.waiting === true);
+  await quiet();
+  assert.equal(paired, false);
+  d.emit('queue:leave');
+  await queueWhere(d, (q) => q.waiting === false);
+});

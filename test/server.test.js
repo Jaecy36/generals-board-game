@@ -185,9 +185,9 @@ test('malformed socket payloads do not crash the server', async () => {
   }
   const a = await h.connect(alexCookie);
   a.emit('join', null);
-  assert.equal(await next(a, 'problem'), 'No game with that code. Check it or create a new game.');
+  assert.equal(await next(a, 'problem'), 'No room with that code. Check it or create a new room.');
   a.emit('join', 7);
-  assert.equal(await next(a, 'problem'), 'No game with that code. Check it or create a new game.');
+  assert.equal(await next(a, 'problem'), 'No room with that code. Check it or create a new room.');
   a.emit('randomize', null);
   assert.equal(await next(a, 'problem'), 'Join a game first.');
   a.emit('create', null);

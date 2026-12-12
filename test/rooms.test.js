@@ -465,3 +465,82 @@ test("the remaining player's default layout is placed when the other player leav
   for (const u of st.units.filter((x) => x.pos)) assert.equal(u.type, cells[`${u.pos}`]);
   assert.equal(st.ready.blue, false);
 });
+
+// ---- Final review fixes ----
+
+// The army as the server knows it, in rank order (PIECE_TYPES order, with counts).
+const RANKED = G.PIECE_TYPES.flatMap((t) => Array(G.PIECES[t].count).fill(t));
+const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+// Checks that the hidden units in a view give nothing away by their position in the array.
+function assertHiddenOrderSaysNothing(view, room, colors) {
+  const real = new Map(room.game.units.map((u) => [u.id, u.type]));
+  assert.deepEqual(view.units.map((u) => u.id), [...view.units].sort(byId).map((u) => u.id), 'units come in id order');
+  for (const c of colors) {
+    const hidden = view.units.filter((u) => u.color === c && !('type' in u));
+    assert.equal(hidden.length, 21);
+    assert.notDeepEqual(hidden.map((u) => real.get(u.id)), RANKED, `${c}'s hidden units come in rank order`);
+  }
+}
+
+test("a player's view: the order of the enemy's hidden units does not reveal ranks", async () => {
+  const { a, b, code } = await table('Ord1', 'Ord2');
+  const [sa, sb] = await Promise.all([startBattle(a, b), stateWhere(b, (x) => x.phase === 'playing')]);
+  const room = h.srv.rooms.get(code);
+  assertHiddenOrderSaysNothing(sa, room, ['red']);
+  assertHiddenOrderSaysNothing(sb, room, ['blue']);
+});
+
+test("a spectator's view: the order of both hidden armies does not reveal ranks", async () => {
+  const { a, b, code } = await table('Ord3', 'Ord4');
+  const z = await enter(await guest('Ord5'), code);
+  const play = stateWhere(z.s, (x) => x.phase === 'playing');
+  await startBattle(a, b);
+  assertHiddenOrderSaysNothing(await play, h.srv.rooms.get(code), ['blue', 'red']);
+});
+
+test('an invitation is cleared when someone else takes the open seat', async () => {
+  const a = await h.connect(await guest('Opn1'));
+  a.emit('create', { timeControl: 'none' });
+  const { code } = await next(a, 'joined');
+  const w = await enter(await guest('Opn2'), code, { watch: true });
+  a.emit('invite', { username: 'Opn2' });
+  await stateWhere(w.s, (x) => x.invite);
+  const wOff = stateWhere(w.s, (x) => x.invite === null);
+  const aOff = stateWhere(a, (x) => x.invite === null && x.seats.red);
+  const t = await enter(await guest('Opn3'), code);
+  assert.equal(t.joined.color, 'red');
+  assert.equal(h.srv.rooms.get(code).invite, null);
+  assert.equal((await wOff).invite, null);
+  assert.equal((await aOff).seats.red.name, 'Opn3');
+  w.s.emit('inviteAnswer', { accept: true });
+  assert.equal(await next(w.s, 'problem'), 'There is no invitation for you.');
+});
+
+test('a lone seated player cannot resign or offer a draw', async () => {
+  const a = await h.connect(await guest('Lone1'));
+  a.emit('create', { timeControl: 'none' });
+  const { code } = await next(a, 'joined');
+  for (const ev of ['resign', 'offerDraw']) {
+    a.emit(ev);
+    assert.equal(await next(a, 'problem'), 'Wait for an opponent to sit down first.', ev);
+  }
+  const room = h.srv.rooms.get(code);
+  assert.equal(room.game.phase, 'setup');
+  assert.deepEqual(room.score, { blue: 0, red: 0, draw: 0 });
+  const k = await enter(await guest('Lone2'), code);
+  assert.equal(k.joined.color, 'red');
+  assert.equal(k.state.phase, 'setup');
+});
+
+test('the next sitter never lands in a finished game', async () => {
+  const a = await h.connect(await guest('Lone3'));
+  a.emit('create', { timeControl: 'none' });
+  const { code } = await next(a, 'joined');
+  const room = h.srv.rooms.get(code);
+  G.resign(room.game, 'blue'); // as if a game had ended with the other seat empty
+  const k = await enter(await guest('Lone4'), code);
+  assert.equal(k.joined.color, 'red');
+  assert.equal(k.state.phase, 'setup');
+  assert.equal(room.game.phase, 'setup');
+});
