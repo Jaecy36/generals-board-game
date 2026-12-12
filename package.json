@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/game.test.js test/store.test.js test/auth.test.js test/server.test.js test/reset-password.test.js",
+    "test": "node --test test/game.test.js test/store.test.js test/auth.test.js test/server.test.js test/rooms.test.js test/reset-password.test.js",
     "reset-password": "node scripts/reset-password.js"
   },
   "engines": {
