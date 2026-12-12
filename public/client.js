@@ -1565,7 +1565,8 @@ function renderTray() {
     card.dataset.type = type;
     card.disabled = !n;
     card.title = PIECES[type].label;
-    card.setAttribute('aria-label', `${PIECES[type].label}, ${n ? `${n} to place` : 'all placed'}`);
+    // the spoken name starts with what is on screen (SGT ×1), so voice control can use it, then the full name
+    card.setAttribute('aria-label', `${PIECES[type].badge} ×${n}, ${PIECES[type].label}, ${n ? `${n} to place` : 'all placed'}`);
     card.setAttribute('aria-pressed', String(held));
     const img = el('img', 'piece-image');
     img.src = imgSrc(type);

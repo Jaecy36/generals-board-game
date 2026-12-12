@@ -640,6 +640,9 @@ body[data-color='red'] .board-wrapper.my-turn { --glow: rgba(240, 82, 79, 0.55);
    a small margin (each skin sets its own); 1.38 is the framed board's width to height. */
 @media (min-width: 761px) {
   body[data-phase='setup'][data-color]:not(.focus-mode) .board-wrapper { max-width: min(880px, max(480px, calc((100vh - var(--setup-chrome, 252px)) * 1.38))); }
+  @supports (height: 100dvh) {
+    body[data-phase='setup'][data-color]:not(.focus-mode) .board-wrapper { max-width: min(880px, max(480px, calc((100dvh - var(--setup-chrome, 252px)) * 1.38))); }
+  }
 }
 
 /* ---------- saved layouts ---------- */

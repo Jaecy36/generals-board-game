@@ -394,7 +394,7 @@ body[data-skin='field'] .unit.revealed { box-shadow: 2px 2px 0 var(--text), 0 0 
 
 /* ---------- setup tray ---------- */
 body[data-skin='field'] .piece-card { border: 1px solid var(--line); border-radius: 2px; background: var(--fm-card); color: var(--text); }
-body[data-skin='field'] .piece-card:hover { border-color: var(--text); }
+body[data-skin='field'] .piece-card:hover:not(:disabled) { border-color: var(--text); }
 body[data-skin='field'] .piece-card.selected { background: rgba(210, 86, 31, 0.14); border-color: var(--fm-signal); box-shadow: inset 0 0 0 1px var(--fm-signal), 2px 2px 0 var(--text); }
 body[data-skin='field'] .piece-card .piece-image { border-radius: 1px; box-shadow: 0 0 0 1px rgba(31, 35, 24, 0.45); }
 body[data-skin='field'] .count { font-family: var(--font-body); font-weight: 700; color: var(--text); }
@@ -939,7 +939,7 @@ body[data-skin='keep'] .unit.enemy .emblem { display: none; }
 
 /* ---------- setup tray ---------- */
 body[data-skin='keep'] .piece-card { border: 1px solid var(--line); border-radius: 2px; background: rgba(255, 250, 232, 0.5); color: var(--text); }
-body[data-skin='keep'] .piece-card:hover { border-color: var(--kp-or-text); }
+body[data-skin='keep'] .piece-card:hover:not(:disabled) { border-color: var(--kp-or-text); }
 body[data-skin='keep'] .piece-card.selected { background: rgba(201, 162, 39, 0.26); border-color: var(--kp-or-text); box-shadow: inset 0 0 0 1px var(--kp-or-text), 0 0 0 1px var(--kp-or-hi); }
 body[data-skin='keep'] .piece-card .piece-image { border-radius: 1px; box-shadow: 0 0 0 1px rgba(42, 26, 14, 0.45); }
 body[data-skin='keep'] .piece-label { font-weight: 700; font-size: 0.7rem; letter-spacing: 0; }
