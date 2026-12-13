@@ -4,6 +4,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const G = require('./game');
+const Bot = require('./bot');
 const { createStore } = require('./store');
 const { RateLimiter } = require('./auth');
 const { accountRoutes, userFromCookie } = require('./accounts');
@@ -16,6 +17,8 @@ const MEMBER_LIMIT = 30; // people (players and spectators) in one room
 const INVITE_MS = 60 * 1000; // an invitation to take a seat lasts this long
 const LEAVE_REFUSAL = 'Finish or resign the game before leaving the table.';
 const NO_SPECTATORS = 'Quick matches have no spectators.';
+const NO_SPECTATORS_BOT = 'Games against a bot have no spectators.';
+const BOT_DELAY_MS = 700; // about how long a bot "thinks" before it moves
 const SPECTATOR_REFUSAL = "Spectators can't do that.";
 const NO_OPPONENT = 'Wait for an opponent to sit down first.';
 const IN_A_GAME = 'Finish your current game first.';
@@ -65,7 +68,7 @@ function defaultLimits() {
 
 // Builds the whole game server around a store (already initialised by the caller, who also closes it).
 // Nothing listens until listen() is called.
-function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, inviteMs = INVITE_MS } = {}) {
+function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, inviteMs = INVITE_MS, botDelayMs = BOT_DELAY_MS } = {}) {
   void env; // reserved for per-deployment settings
   const tcs = timeControls; // tests may inject short setup times
   limits = limits || defaultLimits();
@@ -133,7 +136,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
   function createRoom(tc, kind = 'private') {
     const room = {
       code: newRoomCode(),
-      kind, // 'private' (made with Create room) or 'quick' (made by the queue)
+      kind, // 'private' (made with Create room), 'quick' (made by the queue) or 'bot' (solo against a bot)
       tc,
       members: new Map(),
       seats: { blue: null, red: null },
@@ -148,6 +151,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       chat: [],
       eventsSeen: 0,
       timer: null, // fires when a clock or the setup timer runs out
+      botTimer: null, // fires when the bot (solo games) is due to act
       lastActive: Date.now()
     };
     rooms.set(room.code, room);
@@ -246,8 +250,9 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
 
   // Adds a finished game to the all-time leaderboard, per user id. Games that never got past setup don't
   // count; a result the store refuses (e.g. a released guest) is skipped quietly.
+  // Games against a bot never count: the leaderboard is for games between people.
   function recordResult(room, winner) {
-    if (!room.game.started) return;
+    if (!room.game.started || room.kind === 'bot') return;
     const result = { blue: room.seats.blue?.userId, red: room.seats.red?.userId, winner };
     store.record(result)
       .then((counted) => { if (counted) io.emit('leaderboardChanged'); })
@@ -276,7 +281,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       const defaults = {};
       for (const c of G.COLORS) {
         const seat = room.seats[c];
-        if (!seat || game.ready[c]) continue;
+        if (!seat || seat.bot || game.ready[c]) continue;
         try {
           const cells = await store.getDefaultLayout(seat.userId);
           if (cells) defaults[c] = cells;
@@ -296,7 +301,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
     const seat = room.seats[color];
     const open = () => room.game === game && room.seats[color] === seat && game.phase === 'setup'
       && !game.ready[color] && !game.units.some((u) => u.color === color && u.pos);
-    if (!seat || !open()) return;
+    if (!seat || seat.bot || !open()) return;
     let cells;
     try {
       cells = await store.getDefaultLayout(seat.userId);
@@ -306,6 +311,49 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
     }
     if (!cells || !open()) return; // the player (or a rematch) moved on while we read the store
     if (G.setupApply(game, color, cells).ok) broadcast(room);
+  }
+
+  // ---- solo games: the bot sits in a seat but is not a member (it has no socket and keeps no room alive) ----
+  function botMember(level) {
+    return { userId: `bot:${level}`, username: Bot.LEVEL_NAMES[level], guest: false, socketId: null, online: true, bot: level };
+  }
+
+  const botColor = (room) => G.COLORS.find((c) => room.seats[c] && room.seats[c].bot) || null;
+
+  // The bot deploys (a planned layout, or at random on easy) and says it's ready.
+  function botSetup(room) {
+    const c = botColor(room);
+    if (!c || room.game.phase !== 'setup') return;
+    const cells = Bot.chooseLayout(room.seats[c].bot);
+    if (!cells || !G.setupApply(room.game, c, cells).ok) G.setupRandomize(room.game, c, true);
+    G.setReady(room.game, c, true);
+  }
+
+  // After every broadcast: if the bot is to move, or has a draw offer to answer, it acts after a short pause.
+  function botNudge(room) {
+    const c = botColor(room);
+    const g = room.game;
+    if (!c || room.botTimer || g.phase !== 'playing') return;
+    if (g.turn !== c && g.drawOffer !== G.opponent(c)) return;
+    room.botTimer = setTimeout(() => {
+      room.botTimer = null;
+      if (rooms.get(room.code) !== room || room.game !== g || g.phase !== 'playing' || botColor(room) !== c) return;
+      if (G.checkClock(g, Date.now())) return broadcast(room);
+      if (g.drawOffer === G.opponent(c)) G.declineDraw(g, c); // bots play on
+      if (g.turn === c) {
+        const m = Bot.chooseMove(g, c, room.seats[c].bot);
+        if (m) G.move(g, c, m.from, m.to);
+      }
+      broadcast(room);
+    }, Math.round(botDelayMs * (0.7 + Math.random() * 0.6)));
+    room.botTimer.unref?.();
+  }
+
+  function dropRoom(room) {
+    clearTimeout(room.timer);
+    clearTimeout(room.botTimer);
+    clearInvite(room);
+    rooms.delete(room.code);
   }
 
   // The invitation as one member may see it: the invitee and the inviter each get their half, nobody else anything.
@@ -371,7 +419,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
     // Sorted by id (random), so the order of the hidden pieces can never hint at their ranks.
     units.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const enemy = watching ? null : G.opponent(role);
-    const seat = (c) => room.seats[c] && { name: room.seats[c].username, guest: room.seats[c].guest, online: room.seats[c].online };
+    const seat = (c) => room.seats[c] && { name: room.seats[c].username, guest: room.seats[c].guest, online: room.seats[c].online, bot: room.seats[c].bot || null };
     const members = [
       ...G.COLORS.filter((c) => room.seats[c]).map((c) => ({ m: room.seats[c], role: c })),
       ...[...room.members.values()].filter((m) => !G.COLORS.some((c) => room.seats[c] === m)).map((m) => ({ m, role: 'spectator' }))
@@ -429,6 +477,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
     for (const m of room.members.values()) {
       if (m.socketId) io.to(m.socketId).emit('state', viewFor(room, roleOf(room, m.userId), Date.now(), m.userId));
     }
+    if (room.kind === 'bot') botNudge(room);
   }
 
   // A user changed their name (POST /api/auth/rename): their sockets act under the new one from now on, and
@@ -501,6 +550,11 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       return false;
     }
     return socket.connected;
+  }
+
+  // True if the user is seated in a game in progress anywhere (another tab or device): one game at a time.
+  function inBattle(userId) {
+    return [...rooms.values()].some((r) => r.game.phase === 'playing' && G.COLORS.some((c) => r.seats[c]?.userId === userId));
   }
 
   // Takes a user out of the queue; `notify` tells the socket that was waiting.
@@ -610,6 +664,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
         return attach(r, mine, false);
       }
       if (r.kind === 'quick') return fail("That's a quick match; only its two players can open it.");
+      if (r.kind === 'bot') return fail("That's a solo game against a bot; only its player can open it.");
       if (r.members.size >= MEMBER_LIMIT) return fail('This room is full.');
       if (rejoinOnly) return socket.emit('invited', { code: r.code });
       dequeue(user.id);
@@ -652,6 +707,8 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
     socket.on('rematch', act(() => {
       if (room.game.phase !== 'over') return { ok: false, error: 'Finish this game first.' };
       room.rematch[color] = true;
+      const bc = botColor(room);
+      if (bc) room.rematch[bc] = true; // a bot always wants another game
       if (room.rematch.blue && room.rematch.red) {
         room.game = G.createGame(G.opponent(room.game.firstTurn), tcs[room.tc]); // alternate who moves first
         G.startSetupTimer(room.game);
@@ -659,6 +716,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
         room.log = [];
         room.battles = [];
         room.eventsSeen = 0;
+        botSetup(room);
         for (const c of G.COLORS) applyDefault(room, c).catch((e) => console.error('Default layout failed:', e.message));
       }
       return { ok: true };
@@ -696,9 +754,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       room = null;
       color = null;
       if (r.members.size === 0) {
-        clearTimeout(r.timer);
-        clearInvite(r);
-        rooms.delete(r.code);
+        dropRoom(r);
       } else {
         broadcast(r);
       }
@@ -707,7 +763,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
     socket.on('leaveTable', table((_, member, role) => {
       if (role === 'spectator') return fail(SPECTATOR_REFUSAL);
       if (!mayLeaveTable(room)) return fail(LEAVE_REFUSAL);
-      if (room.kind === 'quick') return removeFromRoom(room, member);
+      if (room.kind !== 'private') return removeFromRoom(room, member);
       vacate(room, member);
       syncColor();
       broadcast(room);
@@ -726,8 +782,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       const member = room && room.members.get(user.id);
       if (member && roleOf(room, user.id) !== 'spectator' && !mayLeaveTable(room)) return fail(LEAVE_REFUSAL);
       // Seated in a battle anywhere (another tab or device): one game at a time.
-      const inBattle = [...rooms.values()].some((r) => r.game.phase === 'playing' && G.COLORS.some((c) => r.seats[c]?.userId === user.id));
-      if (inBattle) return fail(IN_A_GAME);
+      if (inBattle(user.id)) return fail(IN_A_GAME);
       if (member) removeFromRoom(room, member);
       dequeue(user.id); // a second tab replaces the first
       for (const [id, other] of queue) {
@@ -751,6 +806,28 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
       socket.emit('queue', { waiting: true, tc, since: entry.since });
     }));
 
+    // ---- solo: a game against a bot (easy, medium or hard); it never counts on the leaderboard ----
+    socket.on('bot:start', handle(async ({ level, timeControl }) => {
+      if (!(await stillSignedIn(socket))) return;
+      const user = socket.data.user;
+      const lvl = Bot.LEVELS.includes(level) ? level : 'medium';
+      const tc = Object.hasOwn(tcs, timeControl) ? timeControl : DEFAULT_TC;
+      const member = room && room.members.get(user.id);
+      if (member && roleOf(room, user.id) !== 'spectator' && !mayLeaveTable(room)) return fail(LEAVE_REFUSAL);
+      if (inBattle(user.id)) return fail(IN_A_GAME);
+      if (member) removeFromRoom(room, member);
+      dequeue(user.id);
+      const r = createRoom(tc, 'bot');
+      r.openSeat = false;
+      const [mine, theirs] = Math.random() < 0.5 ? ['blue', 'red'] : ['red', 'blue'];
+      r.seats[theirs] = botMember(lvl);
+      const me = newMember(user);
+      r.members.set(user.id, me);
+      r.seats[mine] = me;
+      botSetup(r);
+      attach(r, me, true); // both seats are filled, so the setup timer starts
+    }));
+
     socket.on('queue:leave', handle(async () => {
       const entry = queue.get(socket.data.user?.id);
       if (entry && entry.socketId === socket.id) dequeue(entry.userId);
@@ -758,7 +835,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
 
     socket.on('sit', table((_, member, role) => {
       if (role !== 'spectator') return fail('You already have a seat.');
-      if (room.kind === 'quick') return fail(NO_SPECTATORS);
+      if (room.kind !== 'private') return fail(room.kind === 'bot' ? NO_SPECTATORS_BOT : NO_SPECTATORS);
       const free = G.COLORS.find((c) => !room.seats[c]);
       const empty = !room.seats.blue && !room.seats.red;
       if (!free || !(room.openSeat || empty)) return fail('Seats are filled by invitation.');
@@ -779,7 +856,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
 
     socket.on('invite', table(({ username }, member, role) => {
       if (role === 'spectator') return fail('Only a seated player can invite.');
-      if (room.kind === 'quick') return fail(NO_SPECTATORS);
+      if (room.kind !== 'private') return fail(room.kind === 'bot' ? NO_SPECTATORS_BOT : NO_SPECTATORS);
       if (G.COLORS.every((c) => room.seats[c])) return fail('The other seat is taken.');
       if (room.invite) return fail('Wait for the current invitation.');
       const want = String(username ?? '').trim().toLowerCase();
@@ -899,13 +976,9 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
 
   const idleTimer = setInterval(() => {
     const now = Date.now();
-    for (const [code, room] of rooms) {
+    for (const room of rooms.values()) {
       const anyoneOnline = [...room.members.values()].some((m) => m.online);
-      if (!anyoneOnline && now - room.lastActive > ROOM_IDLE_MS) {
-        clearTimeout(room.timer);
-        clearInvite(room);
-        rooms.delete(code);
-      }
+      if (!anyoneOnline && now - room.lastActive > ROOM_IDLE_MS) dropRoom(room);
     }
   }, 10 * MIN);
   idleTimer.unref();
@@ -930,7 +1003,7 @@ function createServer({ store, env = {}, limits, timeControls = TIME_CONTROLS, i
   function close() {
     clearInterval(sessionTimer);
     clearInterval(idleTimer);
-    for (const room of rooms.values()) { clearTimeout(room.timer); clearInvite(room); }
+    for (const room of rooms.values()) { clearTimeout(room.timer); clearTimeout(room.botTimer); clearInvite(room); }
     return new Promise((resolve) => {
       io.close(() => resolve()); // disconnects every socket and closes the HTTP server
       server.closeAllConnections?.();
@@ -973,7 +1046,7 @@ async function main(env = process.env) {
   process.once('SIGTERM', shutdown);
 
   const port = await srv.listen(env.PORT || 3000);
-  console.log(`Generals Online listening on http://localhost:${port} (storage: ${store.kind})`);
+  console.log(`Generals: The Strategy Game listening on http://localhost:${port} (storage: ${store.kind})`);
 }
 
 if (require.main === module) {

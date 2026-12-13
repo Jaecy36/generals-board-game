@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0a0e13" />
-  <title>Generals Online</title>
+  <title>Generals: The Strategy Game</title>
   <!-- the skin's page background before any stylesheet or font arrives (skins.js does the rest) -->
   <script>try { var s = localStorage.getItem('generals:skin'); if (s === 'command' || s === 'field' || s === 'keep') document.documentElement.dataset.skin = s; } catch (e) {}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -23,8 +23,8 @@
           <path d="M24 9l4.4 9.6 10.4 1.1-7.8 7 2.3 10.3L24 31.7l-9.3 5.3 2.3-10.3-7.8-7 10.4-1.1z" fill="currentColor" />
         </svg>
         <div>
-          <h1>Generals Online</h1>
-          <p>Hidden ranks. Bold moves. Two commanders.</p>
+          <h1>Generals: The Strategy Game</h1>
+          <p>Hidden ranks. Bold moves. Play a friend or the computer.</p>
         </div>
       </div>
       <div class="header-actions">
@@ -97,6 +97,19 @@
             <button id="qmBtn" class="btn primary" type="button" disabled>Find a match</button>
           </div>
           <p id="qmStatus" class="qm-status" role="status" aria-live="polite"></p>
+        </div>
+        <div class="lobby-card solo-card">
+          <h3>Play solo</h3>
+          <p>Practise against the computer. Solo games don't count on the leaderboard.</p>
+          <label class="field-label" for="botLevel">Bot</label>
+          <select id="botLevel">
+            <option value="easy">Easy</option>
+            <option value="medium" selected>Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+          <label class="field-label" for="botTc">Time control</label>
+          <select id="botTc"></select>
+          <button id="botBtn" class="btn primary" type="button" disabled>Play the bot</button>
         </div>
         <div class="lobby-card">
           <h3>Private room</h3>
@@ -272,9 +285,10 @@
       <li><strong>Win</strong> by capturing the enemy Flag, or by moving your Flag to the opponent's back row. If an enemy piece is right beside it (not diagonally) when it arrives, it must survive one more turn.</li>
       <li><strong>Draws.</strong> 50 moves each without a challenge is a draw. You can't repeat the same position a third time. You can offer a draw or resign at any time.</li>
       <li><strong>Clocks.</strong> Whoever creates a room picks its time control; in a quick match, you pick the one you queue for. Each player has a clock that runs only on their turn and gains a few seconds after every move; if yours reaches zero, you lose. Setup also has a time limit once both players are in: when it runs out, your default layout is placed first (only on free squares, for pieces not yet placed), then any pieces still left are placed at random, and you are made ready.</li>
-      <li><strong>Leaderboard.</strong> Every finished game counts toward the all-time leaderboard under your username: win 3 points, draw 1, loss 0. Games that end during setup don't count.</li>
+      <li><strong>Leaderboard.</strong> Every finished game against another player counts toward the all-time leaderboard under your username: win 3 points, draw 1, loss 0. Games that end during setup don't count, and neither do solo games against a bot.</li>
       <li><strong>Accounts.</strong> Create an account with a username and a password, or play as a guest with just a name. You can change your username once (Change username in the header); your record and layouts stay with you. Your seat belongs to you, so after a refresh or on another device you get it back. A guest name is released after 30 days without a game; use Add password to turn a guest into a full account and keep the name, record and layouts.</li>
       <li><strong>Quick match.</strong> Pick a time control and Find a match: you are paired with the next player waiting for the same time control. A quick match has no spectators. When it ends you can Rematch, Find new match or go back to the Lobby. Leaving the table or going to the Lobby takes you out of the room.</li>
+      <li><strong>Play solo.</strong> Pick a bot (Easy, Medium or Hard) and a time control, then Play the bot. The bot deploys at once and moves after a short pause; it knows only what a player in its seat would know, never your ranks. It always accepts a Rematch and always declines a draw. Solo games have no spectators and don't count on the leaderboard. Lobby (during setup or after the game) takes you back.</li>
       <li><strong>Private rooms.</strong> The first person to join a room takes the open seat, unless they tick Just watch. Everyone else watches. Until both seats have been filled, a spectator can also Take a seat. After that, a free seat is filled only by invitation (it expires after 60 seconds, one at a time), or by Take a seat when nobody is seated. You can Leave table during setup or after the game ends, and the score starts again for each pair. Leave room takes you back to the lobby: spectators can leave at any time, players when Leave table is allowed. A room holds up to 30 people.</li>
       <li><strong>Spectators.</strong> During setup they see no pieces, only how many each side has placed. During play they see both armies as blank backs, and no ranks until the game ends. Their chat lines are tagged spectator.</li>
       <li><strong>Fullscreen.</strong> Press F or click Fullscreen for a big board and a Who eats whom feed of your own ranks. Esc leaves.</li>

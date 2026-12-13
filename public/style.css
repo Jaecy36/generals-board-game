@@ -1,5 +1,5 @@
 /* ============================================================
-   Generals Online: "Night command table"
+   Generals: The Strategy Game: "Night command table"
    See docs/DESIGN.md for the design rationale.
    ============================================================ */
 :root {
@@ -152,6 +152,7 @@ select option { background: var(--panel); color: var(--text); }
   white-space: nowrap;
 }
 .tag.guest-tag { background: transparent; border: 1px solid var(--brass-dim); color: var(--brass); }
+.tag.bot-tag { background: transparent; border: 1px solid var(--muted); color: var(--muted); }
 
 /* ---------- lobby ---------- */
 .lobby {
