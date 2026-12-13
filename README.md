@@ -1,4 +1,4 @@
-# Generals Online
+# Generals: The Strategy Game
 
 A two-player online strategy game with hidden ranks. You and a friend each command 21 pieces whose ranks the other
 player can't see. Move, challenge, bluff, and capture the enemy Flag.
@@ -85,12 +85,19 @@ if you disconnect. The setup timer starts once both players are in; when it runs
 default layout placed first (only on free squares, for pieces not yet placed), then any pieces still left placed at
 random, and is made ready. A rematch keeps the same time control.
 
-**Leaderboard:** every finished game counts for both users: win 3 points, draw 1, loss 0. Guests appear too, tagged as guests.
+**Leaderboard:** every finished game between two players counts for both users: win 3 points, draw 1, loss 0. Guests appear too, tagged as guests.
 Ranking is by points, then wins, then fewest losses. It also shows win rate and the current and best win streak.
-Games that end during setup don't count, and neither does a game where both seats are the same user.
+Games that end during setup don't count, nor does a game where both seats are the same user, nor a solo game
+against a bot.
 
-## Quick match, private rooms and spectators
+## Quick match, solo play, private rooms and spectators
 
+- **Play solo:** pick a bot (**Easy**, **Medium** or **Hard**) and a time control, then click **Play the bot**. The
+  bot deploys at once and moves after a short pause. It knows only what a player in its seat would know: its own
+  ranks, where your pieces stand, which have moved and the result of each challenge, never your ranks. Easy moves at
+  random; Medium weighs each challenge against the army's makeup; Hard also remembers what every challenge showed,
+  guesses where your Flag hides, guards its own and runs its Flag home when the way is clear. A bot always accepts a
+  **Rematch** and declines draws. Solo games have no spectators and never count on the leaderboard.
 - **Quick match:** pick a time control in the lobby and click **Find a match**. You are paired with the next player
   waiting for the same time control, never with yourself. **Cancel** leaves the queue. A quick match has no spectators
   and no invitations; afterwards you can **Rematch**, **Find new match** or go back to the **Lobby**. Leaving the
@@ -160,6 +167,7 @@ wiped then, which is why accounts, layouts and the leaderboard need `DATABASE_UR
 | File | What it does |
 |---|---|
 | `game.js` | The rules engine: setup, moves, challenges, win and draw rules, clocks and the setup timer. It has no networking. |
+| `bot.js` | The computer opponents for solo play (easy, medium, hard): layouts and moves, from the bot's own view only. |
 | `server.js` | Express and Socket.io: rooms, seats, rejoining, time controls and timers, and building each player's view (with enemy ranks hidden). Also serves `/api/leaderboard` and `/api/rules` (the "who beats whom" chart, computed from `game.js`). |
 | `store.js` | Storage for accounts, sessions, layouts and the leaderboard: a JSON file locally, or Postgres when `DATABASE_URL` is set. |
 | `auth.js` | Password hashing (scrypt), sign-in sessions and rate limits. |

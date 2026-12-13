@@ -96,6 +96,7 @@ function lobbyStatus(text) {
 function syncLobbyLock() {
   const signedIn = Boolean(Account.user);
   $('createBtn').disabled = !signedIn;
+  $('botBtn').disabled = !signedIn;
   $('joinBtn').disabled = !signedIn;
   $('lockHint').classList.toggle('hidden', signedIn);
   renderQueue();
@@ -110,7 +111,7 @@ const gameInUrl = () => (new URLSearchParams(location.search).get('game') || '')
 
 function returnToLobby() {
   // kept in the box so you can rejoin after signing back in (a quick match can't be opened by code)
-  const code = state && state.kind !== 'quick' && state.code;
+  const code = state && state.kind === 'private' && state.code;
   state = null;
   selectedTray = null;
   resumeTray = null;
@@ -127,7 +128,7 @@ function returnToLobby() {
   delete document.body.dataset.color;
   delete document.body.dataset.role;
   delete document.body.dataset.phase;
-  document.title = 'Generals Online';
+  document.title = 'Generals: The Strategy Game';
   $('game').classList.add('hidden');
   $('lobby').classList.remove('hidden');
   lobbyStatus('');
@@ -168,7 +169,7 @@ const accountReady = Account.init(onAccountChange, {
 // Time controls come from the server so the lobby always matches what it supports.
 fetch('/api/time-controls').then((r) => r.json()).then(({ default: def, options }) => {
   tcOptions = options;
-  for (const [select, key] of [['tcSelect', 'generals:tc'], ['qmTc', 'generals:qmTc']]) {
+  for (const [select, key] of [['tcSelect', 'generals:tc'], ['qmTc', 'generals:qmTc'], ['botTc', 'generals:botTc']]) {
     const saved = localStorage.getItem(key);
     for (const o of options) $(select).append(new Option(o.label, o.id));
     $(select).value = options.some((o) => o.id === saved) ? saved : def;
@@ -177,6 +178,9 @@ fetch('/api/time-controls').then((r) => r.json()).then(({ default: def, options 
 }).catch(() => {});
 $('tcSelect').addEventListener('change', () => localStorage.setItem('generals:tc', $('tcSelect').value));
 $('qmTc').addEventListener('change', () => localStorage.setItem('generals:qmTc', $('qmTc').value));
+$('botTc').addEventListener('change', () => localStorage.setItem('generals:botTc', $('botTc').value));
+if (['easy', 'medium', 'hard'].includes(localStorage.getItem('generals:botLevel'))) $('botLevel').value = localStorage.getItem('generals:botLevel');
+$('botLevel').addEventListener('change', () => localStorage.setItem('generals:botLevel', $('botLevel').value));
 
 // "Standard · 10 min + 5 s" -> "Standard"
 const tcShort = (id) => {
@@ -185,6 +189,13 @@ const tcShort = (id) => {
 };
 // The room's state carries the time control's label; the queue wants its id.
 const tcIdOf = (labelText) => (tcOptions.find((o) => o.label === labelText) || {}).id || $('qmTc').value;
+
+// Solo: the server seats a bot opposite you; the game arrives as `joined` and `state` like any room.
+$('botBtn').addEventListener('click', () => {
+  if (!Account.user) return needSignIn();
+  lobbyStatus('Setting up a game against the bot…');
+  socket.emit('bot:start', { level: $('botLevel').value, timeControl: $('botTc').value });
+});
 
 $('createBtn').addEventListener('click', () => {
   if (!Account.user) return needSignIn();
@@ -1153,8 +1164,8 @@ function render() {
   const myTurn = Boolean(state.you) && state.phase === 'playing' && state.turn === state.you;
   $('boardWrapper').classList.toggle('my-turn', myTurn);
   $('boardWrapper').classList.toggle('lost', Boolean(state.you) && state.phase === 'over' && state.winner !== 'draw' && state.winner !== state.you);
-  $('copyLinkBtn').classList.toggle('hidden', state.kind === 'quick'); // nobody else can open a quick match
-  document.title = myTurn ? '● Your turn · Generals Online' : 'Generals Online';
+  $('copyLinkBtn').classList.toggle('hidden', state.kind !== 'private'); // nobody else can open a quick match or a solo game
+  document.title = myTurn ? '● Your turn · Generals: The Strategy Game' : 'Generals: The Strategy Game';
 }
 
 function renderPlayers() {
@@ -1165,6 +1176,7 @@ function renderPlayers() {
     if (state.clock) box.append(el('span', 'clock'));
     box.append(el('span', `dot ${seat && seat.online ? 'on' : ''}`), el('span', 'pname', seat ? seat.name : 'Waiting…'));
     if (color === state.you) box.append(el('span', 'you-tag', 'you'));
+    if (seat && seat.bot) box.append(el('span', 'tag bot-tag', 'bot'));
     if (state.phase === 'setup' && seat) box.append(el('span', `tag ${state.ready[color] ? 'ready' : ''}`, state.ready[color] ? 'ready' : 'deploying'));
     if (state.phase === 'setup' && seat && state.placed && !state.ready[color]) {
       const n = el('span', 'tag placed-tag', `${state.placed[color]}/21`);
@@ -1487,17 +1499,18 @@ function renderWatchLosses() {
 function renderRoomControls() {
   const watching = !state.you;
   const quick = state.kind === 'quick';
+  const solo = state.kind !== 'private'; // quick matches and games against a bot: leaving the table leaves the room
   const calm = state.phase !== 'playing'; // the table can be left in setup or after the game
   const oppGone = !watching && !state.seats[enemy()];
   const show = {
     flipBtn: watching,
     sitBtn: watching && canSit(),
     findMatchBtn: !watching && quick && (state.phase === 'over' || oppGone),
-    leaveTableBtn: !watching && !quick && calm,
+    leaveTableBtn: !watching && !solo && calm,
     leaveRoomBtn: watching || calm
   };
   for (const [id, on] of Object.entries(show)) $(id).classList.toggle('hidden', !on);
-  $('leaveRoomBtn').textContent = quick ? 'Lobby' : 'Leave room';
+  $('leaveRoomBtn').textContent = solo ? 'Lobby' : 'Leave room';
   $('flipBtn').setAttribute('aria-pressed', String(spectatorFlip));
   $('roomControls').classList.toggle('hidden', !Object.values(show).some(Boolean));
 }
@@ -1505,7 +1518,7 @@ function renderRoomControls() {
 // "In this room": everyone with an online dot, guest and role tags, and Invite buttons for the seated player.
 function renderRoom() {
   const panel = $('roomPanel');
-  const quick = state.kind === 'quick';
+  const quick = state.kind !== 'private'; // no room panel for quick matches or solo games
   const free = Boolean(state.you) && !state.seats[enemy()];
   const canInvite = !quick && free && state.phase !== 'playing';
   const pendingTo = state.invite && state.invite.to;
